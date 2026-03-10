@@ -29,6 +29,28 @@ class OSVClient:
         'nuget': 'NuGet'
     }
     
+    # Package name mappings (alternative names for CVE DB)
+    PACKAGE_NAME_MAP = {
+        # MySQL variants
+        'mysql-connector-python': 'mysql',
+        'mysql-connector': 'mysql',
+        'mysqlclient': 'mysql',
+        'pymysql': 'mysql',
+        'mariadb': 'mysql',
+        # TensorFlow variants
+        'tensorflow-gpu': 'tensorflow',
+        'tensorflow-cpu': 'tensorflow',
+        # Redis variants
+        'redis-py': 'redis',
+        # Pillow variants
+        'pillow': 'pillow',
+        'pil': 'pillow',
+        # Other common mappings
+        'pyyaml': 'yaml',
+        'python-dateutil': 'dateutil',
+        'beautifulsoup4': 'beautifulsoup',
+    }
+    
     def __init__(self, quiet: bool = False, max_retries: int = 3):
         """
         Initialize OSV client
@@ -60,35 +82,51 @@ class OSVClient:
         # Normalize ecosystem name
         osv_ecosystem = self._normalize_ecosystem(ecosystem) if ecosystem else None
         
-        # Build query
-        query = {
-            'package': {'name': package_name},
-            'version': version
-        }
+        # Get alternative package names to search
+        search_names = [package_name]
+        if package_name in self.PACKAGE_NAME_MAP:
+            mapped_name = self.PACKAGE_NAME_MAP[package_name]
+            if mapped_name not in search_names:
+                search_names.append(mapped_name)
         
-        if osv_ecosystem:
-            query['package']['ecosystem'] = osv_ecosystem
+        # Query all package name variants
+        all_vulns = []
+        seen_ids = set()
         
-        # Make request with retry logic
-        url = f"{self.BASE_URL}/query"
+        for name in search_names:
+            # Build query
+            query = {
+                'package': {'name': name},
+                'version': version
+            }
+            
+            if osv_ecosystem:
+                query['package']['ecosystem'] = osv_ecosystem
+            
+            # Make request with retry logic
+            url = f"{self.BASE_URL}/query"
+            
+            def _do_request():
+                response = self.session.post(url, json=query, timeout=30)
+                response.raise_for_status()
+                return response.json()
+            
+            data = retry_request(
+                _do_request,
+                max_retries=self.max_retries,
+                base_delay=1.0,
+                quiet=self.quiet,
+                source_name=self.SOURCE_NAME
+            )
+            
+            if data:
+                for vuln in data.get('vulns', []):
+                    vuln_id = vuln.get('id')
+                    if vuln_id and vuln_id not in seen_ids:
+                        seen_ids.add(vuln_id)
+                        all_vulns.append(vuln)
         
-        def _do_request():
-            response = self.session.post(url, json=query, timeout=30)
-            response.raise_for_status()
-            return response.json()
-        
-        data = retry_request(
-            _do_request,
-            max_retries=self.max_retries,
-            base_delay=1.0,
-            quiet=self.quiet,
-            source_name=self.SOURCE_NAME
-        )
-        
-        if data is None:
-            return []
-        
-        return self._parse_vulnerabilities(data.get('vulns', []))
+        return self._parse_vulnerabilities(all_vulns)
     
     def query_batch(self, queries: List[Dict]) -> List[Dict]:
         """

@@ -29,6 +29,28 @@ class GitHubAdvisoryClient:
         'nuget': 'nuget'
     }
     
+    # Package name mappings (alternative names for CVE DB)
+    PACKAGE_NAME_MAP = {
+        # MySQL variants
+        'mysql-connector-python': 'mysql',
+        'mysql-connector': 'mysql',
+        'mysqlclient': 'mysql',
+        'pymysql': 'mysql',
+        'mariadb': 'mysql',
+        # TensorFlow variants
+        'tensorflow-gpu': 'tensorflow',
+        'tensorflow-cpu': 'tensorflow',
+        # Redis variants
+        'redis-py': 'redis',
+        # Pillow variants
+        'pillow': 'pillow',
+        'pil': 'pillow',
+        # Other common mappings
+        'pyyaml': 'yaml',
+        'python-dateutil': 'dateutil',
+        'beautifulsoup4': 'beautifulsoup',
+    }
+    
     def __init__(self, token: Optional[str] = None, quiet: bool = False, max_retries: int = 3):
         """
         Initialize GitHub Advisory client
@@ -64,18 +86,36 @@ class GitHubAdvisoryClient:
         Returns:
             List of vulnerability dictionaries
         """
-        advisories = []
+        # Get alternative package names to search
+        search_names = [package_name]
+        if package_name in self.PACKAGE_NAME_MAP:
+            mapped_name = self.PACKAGE_NAME_MAP[package_name]
+            if mapped_name not in search_names:
+                search_names.append(mapped_name)
         
-        # Try ecosystem-specific search first
-        if ecosystem:
-            gh_ecosystem = self._normalize_ecosystem(ecosystem)
-            advisories = self._search_by_ecosystem(package_name, gh_ecosystem)
+        all_advisories = []
+        seen_ids = set()
         
-        # Fallback to general search
-        if not advisories:
-            advisories = self._search_general(package_name)
+        for name in search_names:
+            advisories = []
+            
+            # Try ecosystem-specific search first
+            if ecosystem:
+                gh_ecosystem = self._normalize_ecosystem(ecosystem)
+                advisories = self._search_by_ecosystem(name, gh_ecosystem)
+            
+            # Fallback to general search
+            if not advisories:
+                advisories = self._search_general(name)
+            
+            # Add to results (deduplicate)
+            for adv in advisories:
+                adv_id = adv.get('id') or adv.get('ghsa_id')
+                if adv_id and adv_id not in seen_ids:
+                    seen_ids.add(adv_id)
+                    all_advisories.append(adv)
         
-        return self._parse_advisories(advisories)
+        return self._parse_advisories(all_advisories)
     
     def _search_by_ecosystem(self, package_name: str, ecosystem: str) -> List[Dict]:
         """Search advisories filtered by ecosystem"""

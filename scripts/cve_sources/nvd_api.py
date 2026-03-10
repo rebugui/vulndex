@@ -204,9 +204,15 @@ class NVDClient:
             'numpy': 'numpy',
             'pandas': 'pandas',
             'requests': 'python-requests',
-            'tensorflow': 'google',  # 추가
+            'tensorflow': 'google',
             'tensorflow-gpu': 'google',
             'tensorflow-cpu': 'google',
+            # MySQL variants
+            'mysql': 'oracle',
+            'mysql-connector-python': 'oracle',
+            'mysql-connector': 'oracle',
+            'mysqlclient': 'oracle',
+            'mariadb': 'mariadb',
         }
         
         # Normalize package name
@@ -214,6 +220,8 @@ class NVDClient:
         
         # Get vendor
         vendor = vendor_mappings.get(normalized, '*')
+        if vendor == '*':
+            vendor = vendor_mappings.get(package_name.lower(), '*')
         
         # If vendor is unknown (*), return None to use keyword search
         if vendor == '*':
