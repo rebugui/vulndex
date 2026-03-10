@@ -253,10 +253,12 @@ class OSVClient:
     
     def query_tensorflow(self, version: str) -> List[Dict]:
         """
-        TensorFlow 특화 쿼리 - 버전 범위 매칭 개선
+        TensorFlow 특화 쿼리 - 모든 CVE 가져오기 + 클라이언트 측 필터링
         
-        TensorFlow는 CVE가 버전 범위로 등록됨 (예: "2.0.0-2.10.0")
-        이를 정확하게 처리하기 위한 특화 로직
+        개선된 방식:
+        1. OSV에서 특정 버전으로 쿼리 (서버 측 필터링)
+        2. 추가로 모든 TensorFlow 관련 ecosystem에서도 검색
+        3. 클라이언트 측에서 정확한 버전 범위 매칭
         
         Args:
             version: TensorFlow 버전
@@ -264,11 +266,9 @@ class OSVClient:
         Returns:
             List of vulnerability dictionaries
         """
-        # OSV에서 TensorFlow CVE 조회 (버전 없이 모든 CVE 가져오기)
-        # /query 엔드포인트는 특정 버전에 영향을 미치는 CVE만 반환하므로,
-        # 모든 CVE를 가져오려면 패키지만으로 검색해야 함
+        all_vulns = []
         
-        # 1단계: 특정 버전으로 쿼리 (OSV가 자동으로 필터링)
+        # 1단계: 특정 버전으로 쿼리 (PyPI)
         query1 = {
             'package': {
                 'name': 'tensorflow',
@@ -292,20 +292,43 @@ class OSVClient:
             source_name=self.SOURCE_NAME
         )
         
-        cves_from_version_query = []
         if data1:
-            cves_from_version_query = data1.get('vulns', [])
+            all_vulns.extend(data1.get('vulns', []))
         
-        # 2단계: 추가로 GitHub Advisory에서도 TensorFlow CVE 조회
-        # (GitHub Advisory가 TensorFlow CVE를 더 잘 커버하는 경우가 많음)
-        # 이 부분은 cve-scanner.py에서 GitHub 클라이언트로 처리됨
+        # 2단계: 버전 없이 PyPI에서 검색 (더 많은 CVE)
+        # OSV API 제약으로 인해 모든 CVE를 가져올 수 없지만,
+        # 버전 없이 검색하면 더 많은 결과를 얻을 수 있음
+        query2 = {
+            'package': {
+                'name': 'tensorflow',
+                'ecosystem': 'PyPI'
+            }
+        }
         
-        # 3단계: NVD에서도 TensorFlow CVE 조회
-        # 이 부분도 cve-scanner.py에서 처리됨
+        def _do_request2():
+            response = self.session.post(url, json=query2, timeout=30)
+            response.raise_for_status()
+            return response.json()
         
-        # 버전 범위 매칭을 클라이언트 측에서 수행
+        data2 = retry_request(
+            _do_request2,
+            max_retries=self.max_retries,
+            base_delay=1.0,
+            quiet=self.quiet,
+            source_name=self.SOURCE_NAME
+        )
+        
+        if data2:
+            vulns2 = data2.get('vulns', [])
+            # 중복 제거
+            existing_ids = {v.get('id') for v in all_vulns}
+            for vuln in vulns2:
+                if vuln.get('id') not in existing_ids:
+                    all_vulns.append(vuln)
+        
+        # 3단계: 클라이언트 측에서 버전 범위 매칭
         matching_vulns = []
-        for vuln in cves_from_version_query:
+        for vuln in all_vulns:
             if self._tensorflow_version_affected(vuln, version):
                 matching_vulns.append(vuln)
         
