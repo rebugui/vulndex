@@ -827,6 +827,74 @@ INDEPENDENT_SOFTWARE = {
         'aliases': [],
         'description': 'Bacula Backup System'
     },
+
+    # ============================================
+    # Container & Orchestration Tools
+    # ============================================
+    'docker-compose': {
+        'vendor': 'docker',
+        'product': 'compose',
+        'cpe_prefix': 'cpe:2.3:a:docker:compose',
+        'type': 'container_tool',
+        'aliases': ['compose', 'docker_compose'],
+        'description': 'Docker Compose'
+    },
+
+    # ============================================
+    # Data Platform & Pipeline
+    # ============================================
+    'nifi': {
+        'vendor': 'apache',
+        'product': 'nifi',
+        'cpe_prefix': 'cpe:2.3:a:apache:nifi',
+        'type': 'data_pipeline',
+        'aliases': ['apache-nifi', 'apache_nifi'],
+        'description': 'Apache NiFi Data Flow Automation'
+    },
+    'open-metadata': {
+        'vendor': 'open_metadata',
+        'product': 'openmetadata',
+        'cpe_prefix': 'cpe:2.3:a:open_metadata:openmetadata',
+        'type': 'data_platform',
+        'aliases': ['openmetadata', 'open_metadata'],
+        'description': 'OpenMetadata Data Catalog Platform'
+    },
+
+    # ============================================
+    # Repository Management
+    # ============================================
+    'nexus': {
+        'vendor': 'sonatype',
+        'product': 'nexus_repository_manager',
+        'cpe_prefix': 'cpe:2.3:a:sonatype:nexus_repository_manager',
+        'type': 'repository_manager',
+        'aliases': ['nexus-repository', 'nexus_repository_manager', 'nexus-repository-manager'],
+        'description': 'Sonatype Nexus Repository Manager'
+    },
+
+    # ============================================
+    # Analytics & Monitoring (additional)
+    # ============================================
+    'umami': {
+        'vendor': 'umami',
+        'product': 'umami',
+        'cpe_prefix': 'cpe:2.3:a:umami:umami',
+        'type': 'analytics',
+        'aliases': ['umami-software', 'umami_analytics'],
+        'description': 'Umami Web Analytics'
+    },
+
+    # ============================================
+    # Package Management Tools
+    # ============================================
+    'poetry': {
+        'vendor': 'python-poetry',
+        'product': 'poetry',
+        'cpe_prefix': 'cpe:2.3:a:python-poetry:poetry',
+        'type': 'package_manager',
+        'aliases': ['python-poetry', 'python_poetry'],
+        'description': 'Poetry Python Package Manager'
+    },
 }
 
 

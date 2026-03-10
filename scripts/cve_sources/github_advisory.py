@@ -122,6 +122,7 @@ class GitHubAdvisoryClient:
         url = f"{self.BASE_URL}/advisories"
         params = {
             'ecosystem': ecosystem,
+            'affected_package': package_name,
             'per_page': 100
         }
         
@@ -150,9 +151,10 @@ class GitHubAdvisoryClient:
         
         Uses /advisories endpoint with keyword filtering
         """
-        # Try 1: Search by CVE ID pattern in summary
+        # Try 1: Search by package name
         url = f"{self.BASE_URL}/advisories"
         params = {
+            'affected_package': package_name,
             'per_page': 100,
             'sort': 'updated',
             'direction': 'desc'
