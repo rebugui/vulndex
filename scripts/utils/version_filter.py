@@ -91,6 +91,8 @@ def infer_version_range_from_description(description: str, product_name: str) ->
 def is_version_affected(cve: Dict, current_version: str, product_name: str = None) -> bool:
     """Check if current version is affected by CVE
     
+    Phase 2 improvement: Enhanced version range matching with multiple formats support.
+    
     Args:
         cve: CVE dictionary with affected_versions field
         current_version: Current version string
@@ -101,22 +103,31 @@ def is_version_affected(cve: Dict, current_version: str, product_name: str = Non
     """
     comparator = VersionComparator()
     
-    # 1. affected_versions 확인
+    # 1. affected_versions 확인 (Phase 2: 개선된 파싱)
     affected_versions = cve.get('affected_versions', '')
     
     if affected_versions and affected_versions != 'N/A':
-        # 버전 범위 체크
-        return comparator.is_in_range(current_version, affected_versions)
+        # 다양한 버전 범위 포맷 지원
+        if is_version_in_range_enhanced(current_version, affected_versions):
+            return True
     
-    # 2. CVE 설명에서 버전 범위 추론
+    # 2. fixed_version 확인 (직접 비교)
+    fixed_version = cve.get('fixed_version')
+    if fixed_version:
+        # 현재 버전 < fixed_version이면 영향 받음
+        if comparator.compare(current_version, fixed_version) < 0:
+            return True
+    
+    # 3. CVE 설명에서 버전 범위 추론
     description = cve.get('description', '')
     if description and product_name:
         inferred_range = infer_version_range_from_description(description, product_name)
         if inferred_range:
             # 추론된 버전 범위로 체크
-            return comparator.is_in_range(current_version, inferred_range)
+            if is_version_in_range_enhanced(current_version, inferred_range):
+                return True
     
-    # 3. 버전 정보가 없으면 보수적으로 포함
+    # 4. 버전 정보가 없으면 보수적으로 포함
     # 하지만 CVE ID의 연도를 확인하여 최신 CVE만 포함
     cve_id = cve.get('cve_id', '')
     if cve_id:
@@ -130,8 +141,117 @@ def is_version_affected(cve: Dict, current_version: str, product_name: str = Non
                 # 오래된 CVE는 제외 (사용자가 명시적으로 요청하지 않는 한)
                 return False
     
-    # 4. 그 외의 경우 보수적으로 포함
+    # 5. 그 외의 경우 보수적으로 포함
     return True
+
+
+def is_version_in_range_enhanced(version: str, range_str: str) -> bool:
+    """
+    Enhanced version range matching (Phase 2 improvement)
+    
+    Supports multiple range formats:
+    - ">=2.0.0,<2.10.0" (NVD/OSV format)
+    - "2.0.0-2.10.0" (hyphen format)
+    - ">=1.0.0" (minimum version)
+    - "<3.0.0" (maximum version)
+    - ">=1.0.0, <2.0.0" (with spaces)
+    - "<=2.10.0" (inclusive)
+    - Multiple ranges separated by "|"
+    
+    Args:
+        version: Version to check
+        range_str: Range string
+        
+    Returns:
+        True if version is in range, False otherwise
+    """
+    from packaging import version as pkg_version
+    
+    try:
+        v = pkg_version.parse(version)
+    except:
+        return False
+    
+    # 여러 범위가 OR로 연결된 경우 (예: ">=1.0.0,<2.0.0 | >=3.0.0,<4.0.0")
+    ranges = [r.strip() for r in range_str.split('|')]
+    
+    for single_range in ranges:
+        if is_version_in_single_range(v, single_range):
+            return True
+    
+    return False
+
+
+def is_version_in_single_range(version, range_str: str) -> bool:
+    """
+    Check if version is in a single range
+    
+    Args:
+        version: packaging.version object
+        range_str: Single range string
+        
+    Returns:
+        True if version is in range, False otherwise
+    """
+    from packaging import version as pkg_version
+    
+    # 공백 제거
+    range_str = range_str.strip()
+    
+    # 1. Hyphen format: "2.0.0-2.10.0"
+    if '-' in range_str and not range_str.startswith(('>=', '<=', '<', '>')):
+        parts = range_str.split('-')
+        if len(parts) == 2:
+            try:
+                min_ver = pkg_version.parse(parts[0].strip())
+                max_ver = pkg_version.parse(parts[1].strip())
+                return min_ver <= version <= max_ver
+            except:
+                pass
+    
+    # 2. Comma-separated conditions: ">=2.0.0,<2.10.0"
+    conditions = [c.strip() for c in range_str.split(',')]
+    
+    all_conditions_met = True
+    
+    for condition in conditions:
+        condition = condition.strip()
+        
+        # Parse condition
+        if condition.startswith('>='):
+            try:
+                target = pkg_version.parse(condition[2:].strip())
+                if not (version >= target):
+                    all_conditions_met = False
+                    break
+            except:
+                pass
+        elif condition.startswith('<='):
+            try:
+                target = pkg_version.parse(condition[2:].strip())
+                if not (version <= target):
+                    all_conditions_met = False
+                    break
+            except:
+                pass
+        elif condition.startswith('<'):
+            try:
+                target = pkg_version.parse(condition[1:].strip())
+                if not (version < target):
+                    all_conditions_met = False
+                    break
+            except:
+                pass
+        elif condition.startswith('>'):
+            try:
+                target = pkg_version.parse(condition[1:].strip())
+                if not (version > target):
+                    all_conditions_met = False
+                    break
+            except:
+                pass
+    
+    return all_conditions_met
 
 
 def filter_cves_by_version(cves: list, current_version: str, product_name: str = None) -> tuple:

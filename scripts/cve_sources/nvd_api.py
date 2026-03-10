@@ -338,3 +338,118 @@ class NVDClient:
         
         cves = self._parse_response(data)
         return cves[0] if cves else None
+    
+    def search_redis(self, version: str) -> List[Dict]:
+        """
+        Redis 특화 쿼리 - 여러 CPE 패턴 시도
+        
+        NVD에서 Redis CVE가 여러 벤더명으로 등록됨:
+        - redis:redis
+        - redislabs:redis
+        - redis:redis-server
+        
+        Args:
+            version: Redis 버전
+            
+        Returns:
+            List of CVE dictionaries
+        """
+        all_cves = []
+        
+        # 1. 정확한 버전으로 여러 CPE 패턴 시도
+        redis_cpes = [
+            f'cpe:2.3:a:redis:redis:{version}:*:*:*:*:*:*:*',
+            f'cpe:2.3:a:redislabs:redis:{version}:*:*:*:*:*:*:*',
+            f'cpe:2.3:a:redis:redis-server:{version}:*:*:*:*:*:*:*',
+        ]
+        
+        for cpe in redis_cpes:
+            try:
+                cves = self.search_by_cpe(cpe)
+                all_cves.extend(cves)
+            except Exception:
+                continue
+        
+        # 2. virtualMatchString으로 광범위 검색
+        try:
+            params = {'virtualMatchString': 'cpe:2.3:a:redis:redis:'}
+            data = self._make_request(params)
+            
+            if data and data.get('vulnerabilities'):
+                virtual_cves = self._parse_response(data)
+                all_cves.extend(virtual_cves)
+        except Exception:
+            pass
+        
+        # 3. 키워드 검색 (fallback)
+        try:
+            keyword_cves = self.search_by_keyword('redis server')
+            all_cves.extend(keyword_cves)
+        except Exception:
+            pass
+        
+        # 중복 제거
+        seen = set()
+        unique_cves = []
+        for cve in all_cves:
+            cve_id = cve.get('cve_id')
+            if cve_id and cve_id not in seen:
+                seen.add(cve_id)
+                unique_cves.append(cve)
+        
+        return unique_cves
+    
+    def search_mysql(self, version: str) -> List[Dict]:
+        """
+        MySQL 특화 쿼리 - Oracle CPU (Critical Patch Update) 고려
+        
+        MySQL은 Oracle CPU로 다수 CVE 발표
+        예: MySQL 8.0.30 → 8.0.0 ~ 8.0.30 범위 검색
+        
+        Args:
+            version: MySQL 버전 (예: "8.0.30")
+            
+        Returns:
+            List of CVE dictionaries
+        """
+        # 메이저 버전 추출 (예: "8.0")
+        version_parts = version.split('.')
+        if len(version_parts) >= 2:
+            major_version = f"{version_parts[0]}.{version_parts[1]}"
+        else:
+            major_version = version
+        
+        # Oracle MySQL CPE 패턴으로 검색
+        # 예: cpe:2.3:a:oracle:mysql:8.0.*:*
+        cpe_pattern = f"cpe:2.3:a:oracle:mysql:{major_version}.*:*:*:*:*:*:*:*"
+        
+        all_cves = []
+        
+        # 1. 메이저 버전의 모든 CVE 조회
+        try:
+            params = {'virtualMatchString': cpe_pattern}
+            data = self._make_request(params)
+            
+            if data and data.get('vulnerabilities'):
+                all_cves = self._parse_response(data)
+        except Exception:
+            pass
+        
+        # 2. 정확한 버전으로도 검색
+        try:
+            exact_cpe = f"cpe:2.3:a:oracle:mysql:{version}:*:*:*:*:*:*:*"
+            exact_cves = self.search_by_cpe(exact_cpe)
+            all_cves.extend(exact_cves)
+        except Exception:
+            pass
+        
+        # 중복 제거
+        seen = set()
+        unique_cves = []
+        for cve in all_cves:
+            cve_id = cve.get('cve_id')
+            if cve_id and cve_id not in seen:
+                seen.add(cve_id)
+                unique_cves.append(cve)
+        
+        return unique_cves

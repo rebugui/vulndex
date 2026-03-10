@@ -251,6 +251,136 @@ class OSVClient:
             'source': 'OSV'
         }
     
+    def query_tensorflow(self, version: str) -> List[Dict]:
+        """
+        TensorFlow 특화 쿼리 - 버전 범위 매칭 개선
+        
+        TensorFlow는 CVE가 버전 범위로 등록됨 (예: "2.0.0-2.10.0")
+        이를 정확하게 처리하기 위한 특화 로직
+        
+        Args:
+            version: TensorFlow 버전
+            
+        Returns:
+            List of vulnerability dictionaries
+        """
+        # OSV에서 TensorFlow CVE 조회 (버전 없이 모든 CVE 가져오기)
+        # /query 엔드포인트는 특정 버전에 영향을 미치는 CVE만 반환하므로,
+        # 모든 CVE를 가져오려면 패키지만으로 검색해야 함
+        
+        # 1단계: 특정 버전으로 쿼리 (OSV가 자동으로 필터링)
+        query1 = {
+            'package': {
+                'name': 'tensorflow',
+                'ecosystem': 'PyPI'
+            },
+            'version': version
+        }
+        
+        url = f"{self.BASE_URL}/query"
+        
+        def _do_request1():
+            response = self.session.post(url, json=query1, timeout=30)
+            response.raise_for_status()
+            return response.json()
+        
+        data1 = retry_request(
+            _do_request1,
+            max_retries=self.max_retries,
+            base_delay=1.0,
+            quiet=self.quiet,
+            source_name=self.SOURCE_NAME
+        )
+        
+        cves_from_version_query = []
+        if data1:
+            cves_from_version_query = data1.get('vulns', [])
+        
+        # 2단계: 추가로 GitHub Advisory에서도 TensorFlow CVE 조회
+        # (GitHub Advisory가 TensorFlow CVE를 더 잘 커버하는 경우가 많음)
+        # 이 부분은 cve-scanner.py에서 GitHub 클라이언트로 처리됨
+        
+        # 3단계: NVD에서도 TensorFlow CVE 조회
+        # 이 부분도 cve-scanner.py에서 처리됨
+        
+        # 버전 범위 매칭을 클라이언트 측에서 수행
+        matching_vulns = []
+        for vuln in cves_from_version_query:
+            if self._tensorflow_version_affected(vuln, version):
+                matching_vulns.append(vuln)
+        
+        return self._parse_vulnerabilities(matching_vulns)
+    
+    def _tensorflow_version_affected(self, vuln: Dict, version: str) -> bool:
+        """
+        TensorFlow 버전이 CVE에 영향을 받는지 확인
+        
+        Args:
+            vuln: OSV vulnerability dictionary
+            version: TensorFlow 버전
+            
+        Returns:
+            True if affected, False otherwise
+        """
+        from packaging import version as pkg_version
+        
+        v = pkg_version.parse(version)
+        
+        # affected 배열에서 tensorflow 패키지 찾기
+        for affected in vuln.get('affected', []):
+            pkg = affected.get('package', {})
+            if pkg.get('name') == 'tensorflow':
+                # ranges 배열에서 버전 범위 확인
+                for range_spec in affected.get('ranges', []):
+                    if range_spec.get('type') in ['ECOSYSTEM', 'SEMVER']:
+                        if self._check_version_in_range(v, range_spec.get('events', [])):
+                            return True
+        
+        return False
+    
+    def _check_version_in_range(self, version, events: List[Dict]) -> bool:
+        """
+        버전이 이벤트 범위에 포함되는지 확인
+        
+        Args:
+            version: packaging.version 객체
+            events: OSV events 리스트
+            
+        Returns:
+            True if version is in range, False otherwise
+        """
+        from packaging import version as pkg_version
+        
+        in_range = False
+        
+        for event in events:
+            if 'introduced' in event:
+                # 버전 >= introduced
+                try:
+                    intro_ver = pkg_version.parse(event['introduced'])
+                    if version >= intro_ver:
+                        in_range = True
+                except:
+                    pass
+            elif 'fixed' in event:
+                # 버전 < fixed
+                try:
+                    fixed_ver = pkg_version.parse(event['fixed'])
+                    if version >= fixed_ver:
+                        in_range = False
+                except:
+                    pass
+            elif 'last_affected' in event:
+                # 버전 <= last_affected
+                try:
+                    last_ver = pkg_version.parse(event['last_affected'])
+                    if version > last_ver:
+                        in_range = False
+                except:
+                    pass
+        
+        return in_range
+    
     def _extract_cvss_score(self, cvss_vector: str) -> Optional[float]:
         """Extract CVSS base score from vector string"""
         if not cvss_vector:
