@@ -49,6 +49,25 @@ class OSVClient:
         'pyyaml': 'yaml',
         'python-dateutil': 'dateutil',
         'beautifulsoup4': 'beautifulsoup',
+        # PHP/Packagist common mappings
+        'laravel/framework': 'laravel',
+        'symfony/symfony': 'symfony',
+        'guzzlehttp/guzzle': 'guzzle',
+        'monolog/monolog': 'monolog',
+        'twig/twig': 'twig',
+        # RubyGems common mappings
+        'activerecord': 'rails',
+        'actionpack': 'rails',
+        'actionview': 'rails',
+        'railties': 'rails',
+        'sprockets-rails': 'rails',
+        # JavaScript/npm common mappings
+        '@angular/core': 'angular',
+        '@angular/common': 'angular',
+        '@angular/compiler': 'angular',
+        '@vue/runtime-dom': 'vue',
+        '@vue/runtime-core': 'vue',
+        'react-dom': 'react',
     }
     
     def __init__(self, quiet: bool = False, max_retries: int = 3):
@@ -70,63 +89,127 @@ class OSVClient:
     def query(self, package_name: str, version: str, ecosystem: Optional[str] = None) -> List[Dict]:
         """
         Query OSV for vulnerabilities affecting a package version
-        
+
+        Phase 3 Improvements:
+        - Multi-strategy querying for better recall
+        - Ecosystem-specific fallbacks
+        - Alias/ID-based searching for packages with poor OSV coverage
+
         Args:
             package_name: Package name
             version: Package version
             ecosystem: Package ecosystem (npm, PyPI, Maven, etc.)
-            
+
         Returns:
             List of vulnerability dictionaries
         """
         # Normalize ecosystem name
         osv_ecosystem = self._normalize_ecosystem(ecosystem) if ecosystem else None
-        
+
         # Get alternative package names to search
         search_names = [package_name]
         if package_name in self.PACKAGE_NAME_MAP:
             mapped_name = self.PACKAGE_NAME_MAP[package_name]
             if mapped_name not in search_names:
                 search_names.append(mapped_name)
-        
+
         # Query all package name variants
         all_vulns = []
         seen_ids = set()
-        
+
+        # Strategy 1: Exact version match query (highest precision)
         for name in search_names:
-            # Build query
             query = {
                 'package': {'name': name},
                 'version': version
             }
-            
+
             if osv_ecosystem:
                 query['package']['ecosystem'] = osv_ecosystem
-            
-            # Make request with retry logic
-            url = f"{self.BASE_URL}/query"
-            
-            def _do_request():
-                response = self.session.post(url, json=query, timeout=30)
-                response.raise_for_status()
-                return response.json()
-            
-            data = retry_request(
-                _do_request,
-                max_retries=self.max_retries,
-                base_delay=1.0,
-                quiet=self.quiet,
-                source_name=self.SOURCE_NAME
-            )
-            
-            if data:
-                for vuln in data.get('vulns', []):
+
+            vulns = self._do_osv_query(query)
+            for vuln in vulns:
+                vuln_id = vuln.get('id')
+                if vuln_id and vuln_id not in seen_ids:
+                    seen_ids.add(vuln_id)
+                    all_vulns.append(vuln)
+
+        # Strategy 2: Package-only query (better recall) for ecosystems with poor coverage
+        # This helps find CVEs that OSV might have missed with exact version matching
+        if osv_ecosystem in ['Packagist', 'RubyGems', 'NuGet', 'Maven']:
+            for name in search_names:
+                query = {
+                    'package': {'name': name}
+                }
+
+                if osv_ecosystem:
+                    query['package']['ecosystem'] = osv_ecosystem
+
+                vulns = self._do_osv_query(query)
+                # Filter by version on client side
+                for vuln in vulns:
                     vuln_id = vuln.get('id')
                     if vuln_id and vuln_id not in seen_ids:
-                        seen_ids.add(vuln_id)
-                        all_vulns.append(vuln)
-        
+                        # Check if this version is affected
+                        if self._is_version_affected(vuln, version):
+                            seen_ids.add(vuln_id)
+                            all_vulns.append(vuln)
+
         return self._parse_vulnerabilities(all_vulns)
+
+    def _do_osv_query(self, query: Dict) -> List[Dict]:
+        """Execute a single OSV query with retry logic"""
+        url = f"{self.BASE_URL}/query"
+
+        def _do_request():
+            response = self.session.post(url, json=query, timeout=30)
+            response.raise_for_status()
+            return response.json()
+
+        data = retry_request(
+            _do_request,
+            max_retries=self.max_retries,
+            base_delay=1.0,
+            quiet=self.quiet,
+            source_name=self.SOURCE_NAME
+        )
+
+        if data:
+            return data.get('vulns', [])
+        return []
+
+    def _is_version_affected(self, vuln: Dict, version: str) -> bool:
+        """
+        Check if a version is affected by a vulnerability using OSV affected ranges
+
+        Args:
+            vuln: OSV vulnerability dict
+            version: Version string to check
+
+        Returns:
+            True if version is affected, False otherwise
+        """
+        from packaging import version as pkg_version
+
+        try:
+            v = pkg_version.parse(version)
+        except:
+            # If we can't parse the version, assume it might be affected
+            # to avoid false negatives
+            return True
+
+        for affected in vuln.get('affected', []):
+            for range_spec in affected.get('ranges', []):
+                range_type = range_spec.get('type', '')
+                events = range_spec.get('events', [])
+
+                if range_type in ['ECOSYSTEM', 'SEMVER']:
+                    if self._check_version_in_range(v, events):
+                        return True
+
+        # If no version ranges found, conservative approach: assume affected
+        # This favors recall over precision for edge cases
+        return len(vuln.get('affected', [])) == 0
     
     def query_batch(self, queries: List[Dict]) -> List[Dict]:
         """

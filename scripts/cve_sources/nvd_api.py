@@ -210,56 +210,200 @@ class NVDClient:
     def search_cves(self, package_name: str, version: Optional[str] = None) -> List[Dict]:
         """
         Search CVEs for a package
-        
+
+        Phase 3 Improvements:
+        - Multi-strategy search for better recall
+        - Ecosystem-specific keyword strategies
+        - Package name normalization
+
         Args:
             package_name: Package name
             version: Current version (optional)
-            
+
         Returns:
             List of CVE dictionaries
         """
-        # Try CPE search first (more accurate)
-        cpe = self._construct_cpe(package_name)
+        all_cves = []
+        seen_ids = set()
+
+        # Strategy 1: Try CPE search first (most accurate)
+        cpe = self._construct_cpe(package_name, version)
         if cpe:
             cves = self.search_by_cpe(cpe)
-            if cves:
-                return cves
-        
-        # Fallback to keyword search
-        return self.search_by_keyword(package_name)
+            for cve in cves:
+                cve_id = cve.get('cve_id')
+                if cve_id and cve_id not in seen_ids:
+                    seen_ids.add(cve_id)
+                    all_cves.append(cve)
+
+        # Strategy 2: Keyword search with package name variants
+        # This helps find CVEs that don't have exact CPE matches
+        keywords = self._generate_search_keywords(package_name)
+        for keyword in keywords[:3]:  # Limit to avoid too many requests
+            if keyword == package_name:
+                continue  # Skip original (will be searched by Strategy 3)
+
+            cves = self.search_by_keyword(keyword)
+            for cve in cves:
+                cve_id = cve.get('cve_id')
+                if cve_id and cve_id not in seen_ids:
+                    seen_ids.add(cve_id)
+                    all_cves.append(cve)
+
+        # Strategy 3: Original package name keyword search
+        if not all_cves or package_name not in keywords:
+            cves = self.search_by_keyword(package_name)
+            for cve in cves:
+                cve_id = cve.get('cve_id')
+                if cve_id and cve_id not in seen_ids:
+                    seen_ids.add(cve_id)
+                    all_cves.append(cve)
+
+        return all_cves
+
+    def _generate_search_keywords(self, package_name: str) -> List[str]:
+        """
+        Generate alternative search keywords for a package
+
+        Args:
+            package_name: Package name
+
+        Returns:
+            List of alternative keywords to try
+        """
+        keywords = []
+
+        # Remove common prefixes/suffixes
+        normalized = package_name
+        for prefix in ['@', 'vendor/', 'symfony/', 'laravel/', 'guzzlehttp/']:
+            if normalized.startswith(prefix):
+                keywords.append(normalized[len(prefix):])
+
+        # Split by common separators
+        for sep in ['/', '-', '_', '.']:
+            if sep in package_name:
+                parts = package_name.split(sep)
+                keywords.extend([p for p in parts if len(p) > 3])
+
+        # Add vendor-specific variations
+        if '/' in package_name:
+            vendor, project = package_name.split('/', 1)
+            keywords.append(project)
+            keywords.append(f"{vendor}_{project}")
+            keywords.append(f"{vendor}-{project}")
+
+        return list(set(keywords))
     
     def _construct_cpe(self, package_name: str, version: str = None) -> Optional[str]:
         """
         Construct CPE string from package name
-        
+
         CPE 2.3 format: cpe:2.3:a:vendor:product:version:...
+
+        Phase 3 Improvements:
+        - Extended vendor mappings for PHP, Ruby, Java ecosystems
+        - Package name normalization for better matching
         """
-        # Common vendor mappings
+        # Common vendor mappings (extended for better ecosystem coverage)
         vendor_mappings = {
+            # Apache projects
             'log4j': 'apache',
             'log4j-core': 'apache',
+            'log4js': 'apache',
             'spring-framework': 'pivotal',
             'spring-boot': 'pivotal',
-            'openssl': 'openssl',
-            'nodejs': 'nodejs',
-            'jquery': 'jquery',
-            'react': 'facebook',
-            'vue': 'vuejs',
-            'angular': 'google',
+            'struts': 'apache',
+            'tomcat': 'apache',
+            'maven': 'apache',
+            'httpd': 'apache',
+            'nginx': 'nginx',
+            # Python packages
             'django': 'djangoproject',
             'flask': 'palletsprojects',
             'numpy': 'numpy',
             'pandas': 'pandas',
             'requests': 'python-requests',
+            'pillow': 'pillow',
+            'sqlalchemy': 'sqlalchemy',
+            'jinja2': 'palletsprojects',
+            # JavaScript/npm
+            'nodejs': 'nodejs',
+            'jquery': 'jquery',
+            'react': 'facebook',
+            'vue': 'vuejs',
+            'angular': 'google',
+            'express': 'express',
+            'lodash': 'lodash',
+            'moment': 'moment',
+            # Google projects
             'tensorflow': 'google',
             'tensorflow-gpu': 'google',
             'tensorflow-cpu': 'google',
-            # MySQL variants
+            'protobuf': 'google',
+            'guava': 'google',
+            'gson': 'google',
+            # Oracle products
             'mysql': 'oracle',
             'mysql-connector-python': 'oracle',
             'mysql-connector': 'oracle',
             'mysqlclient': 'oracle',
+            'java': 'oracle',
+            'jdk': 'oracle',
+            'openjdk': 'oracle',
+            'weblogic': 'oracle',
+            # Other databases
             'mariadb': 'mariadb',
+            'postgresql': 'postgresql',
+            'redis': 'redis',
+            'mongodb': 'mongodb',
+            'sqlite': 'sqlite',
+            # PHP/Packagist packages (extended)
+            'laravel': 'laravel',
+            'symfony': 'sensiolabs',
+            'monolog': 'seldaek',
+            'guzzle': 'guzzlehttp',
+            'twig': 'fabpot',
+            'doctrine': 'doctrine-project',
+            'phpunit': 'sebastianbergmann',
+            'composer': 'composer',
+            # Ruby/RubyGems packages (extended)
+            'rails': 'rubyonrails',
+            'activerecord': 'rubyonrails',
+            'actionpack': 'rubyonrails',
+            'rake': 'ruby-lang',
+            'rack': 'rack',
+            'sinatra': 'sinatra',
+            'sidekiq': 'mperham',
+            'puma': 'puma',
+            'resque': 'resque',
+            # Security tools
+            'openssl': 'openssl',
+            'openssh': 'openbsd',
+            'curl': 'haxx',
+            'wget': 'gnu',
+            'git': 'git',
+            # Container tools
+            'docker': 'docker',
+            'kubernetes': 'kubernetes',
+            'containerd': 'linuxfoundation',
+            'runc': 'linuxfoundation',
+            'podman': 'redhat',
+            # Monitoring tools
+            'grafana': 'grafana',
+            'prometheus': 'prometheus',
+            'elasticsearch': 'elastic',
+            'logstash': 'elastic',
+            'kibana': 'elastic',
+            # CI/CD tools
+            'jenkins': 'jenkins',
+            'gitlab': 'gitlab',
+            'jira': 'atlassian',
+            'confluence': 'atlassian',
+            # Web frameworks
+            'wordpress': 'wordpress',
+            'drupal': 'drupal',
+            'joomla': 'joomla',
+            'magento': 'magento',
         }
         
         # Normalize package name

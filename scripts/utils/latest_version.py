@@ -113,7 +113,7 @@ class LatestVersionFetcher:
         }
         
         response = retry_request(
-            lambda: self.session.get(url, params=params, timeout=10),
+            lambda: self.session.get(url, params=params, timeout=30),  # Increased for Maven
             max_retries=self.max_retries
         )
         
