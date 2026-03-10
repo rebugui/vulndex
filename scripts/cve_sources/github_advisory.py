@@ -105,11 +105,17 @@ class GitHubAdvisoryClient:
         return [a for a in advisories if self._matches_package(a, package_name)]
     
     def _search_general(self, package_name: str) -> List[Dict]:
-        """Search advisories without ecosystem filter"""
-        url = f"{self.BASE_URL}/search/advisories"
+        """
+        Search advisories without ecosystem filter
+        
+        Uses /advisories endpoint with keyword filtering
+        """
+        # Try 1: Search by CVE ID pattern in summary
+        url = f"{self.BASE_URL}/advisories"
         params = {
-            'q': package_name,
-            'per_page': 100
+            'per_page': 100,
+            'sort': 'updated',
+            'direction': 'desc'
         }
         
         def _do_request():
@@ -117,7 +123,7 @@ class GitHubAdvisoryClient:
             response.raise_for_status()
             return response.json()
         
-        data = retry_request(
+        advisories = retry_request(
             _do_request,
             max_retries=self.max_retries,
             base_delay=1.0,
@@ -125,10 +131,29 @@ class GitHubAdvisoryClient:
             source_name=self.SOURCE_NAME
         )
         
-        if data is None:
+        if advisories is None:
             return []
         
-        return data.get('items', [])
+        # Filter by package name in summary or vulnerability names
+        package_lower = package_name.lower()
+        filtered = []
+        for adv in advisories:
+            summary = adv.get('summary', '').lower()
+            vulns = adv.get('vulnerabilities', [])
+            
+            # Check summary
+            if package_lower in summary:
+                filtered.append(adv)
+                continue
+            
+            # Check vulnerability package names
+            for vuln in vulns:
+                pkg = vuln.get('package', {})
+                if pkg.get('name', '').lower() == package_lower:
+                    filtered.append(adv)
+                    break
+        
+        return filtered
     
     def get_advisory(self, ghsa_id: str) -> Optional[Dict]:
         """
