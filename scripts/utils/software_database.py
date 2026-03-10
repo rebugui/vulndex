@@ -865,11 +865,19 @@ INDEPENDENT_SOFTWARE = {
     # ============================================
     'nexus': {
         'vendor': 'sonatype',
+        'product': 'nexus',
+        'cpe_prefix': 'cpe:2.3:a:sonatype:nexus',
+        'type': 'repository_manager',
+        'aliases': ['nexus-repository', 'nexus-oss', 'nexus2'],
+        'description': 'Sonatype Nexus Repository Manager 2.x'
+    },
+    'nexus3': {
+        'vendor': 'sonatype',
         'product': 'nexus_repository_manager',
         'cpe_prefix': 'cpe:2.3:a:sonatype:nexus_repository_manager',
         'type': 'repository_manager',
-        'aliases': ['nexus-repository', 'nexus_repository_manager', 'nexus-repository-manager'],
-        'description': 'Sonatype Nexus Repository Manager'
+        'aliases': ['nexus-repository-manager', 'nexus_repository_manager'],
+        'description': 'Sonatype Nexus Repository Manager 3.x'
     },
 
     # ============================================

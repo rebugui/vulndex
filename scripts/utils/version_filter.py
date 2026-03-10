@@ -79,10 +79,15 @@ def infer_version_range_from_description(description: str, product_name: str) ->
     if match:
         return f"<={match.group(1)}"
     
-    # Pattern 3: "X.Y.Z and earlier"
-    match = re.search(r'(\d+\.\d+(?:\.\d+)?)\s+and\s+earlier', description, re.IGNORECASE)
+    # Pattern 3: "X.Y.Z and earlier/below/older"
+    match = re.search(r'(\d+\.\d+(?:\.\d+)?)\s+and\s+(?:earlier|below|older)', description, re.IGNORECASE)
     if match:
         return f"<={match.group(1)}"
+
+    # Pattern 3b: "below X.Y.Z" or "prior to X.Y.Z" (redundant with pattern 5 but catch earlier)
+    match = re.search(r'below\s+(\d+\.\d+(?:\.\d+)?)', description, re.IGNORECASE)
+    if match:
+        return f"<{match.group(1)}"
     
     # Pattern 4: "X.Y.Z to A.B.C"
     match = re.search(r'(\d+\.\d+(?:\.\d+)?)\s+to\s+(\d+\.\d+(?:\.\d+)?)', description, re.IGNORECASE)
@@ -93,7 +98,12 @@ def infer_version_range_from_description(description: str, product_name: str) ->
     match = re.search(r'versions?\s+prior\s+to\s+(\d+\.\d+(?:\.\d+)?)', description, re.IGNORECASE)
     if match:
         return f"<{match.group(1)}"
-    
+
+    # Pattern 6: "version confirmed for X.Y.Z" or "version X.Y.Z contains" → exact version
+    match = re.search(r'(?:version|confirmed\s+for)\s+(\d+\.\d+(?:\.\d+)?)', description, re.IGNORECASE)
+    if match:
+        return f"={match.group(1)}"
+
     return None
 
 
@@ -200,19 +210,34 @@ def is_version_in_range_enhanced(version: str, range_str: str) -> bool:
     return False
 
 
+def _get_major(ver_obj) -> int:
+    """Extract major version number from packaging.version object"""
+    try:
+        return ver_obj.major
+    except AttributeError:
+        return -1
+
+
 def is_version_in_single_range(version, range_str: str) -> bool:
     """
     Check if version is in a single range
-    
+
+    Major-version-jump guard: if only an upper bound is set (e.g. "<3.17.0")
+    and the current version's MAJOR is less than the upper bound's MAJOR,
+    the CVE most likely targets the upper-bound product line (e.g. Nexus 3.x),
+    not the current major line (e.g. Nexus 2.x).  We treat it as NOT affected
+    to avoid false positives caused by different product generations sharing a
+    CPE vendor/product prefix.
+
     Args:
         version: packaging.version object
         range_str: Single range string
-        
+
     Returns:
         True if version is in range, False otherwise
     """
     from packaging import version as pkg_version
-    
+
     # 공백 제거
     range_str = range_str.strip()
     
@@ -229,9 +254,26 @@ def is_version_in_single_range(version, range_str: str) -> bool:
     
     # 2. Comma-separated conditions: ">=2.0.0,<2.10.0"
     conditions = [c.strip() for c in range_str.split(',')]
-    
+
+    # Major-version-jump guard:
+    # If the range has only an upper bound (e.g. "<3.17.0") and no lower bound,
+    # check whether current version's major is strictly less than upper bound's
+    # major.  If so, the CVE targets a different product generation → NOT affected.
+    upper_bounds = [c.strip() for c in conditions if c.strip().startswith('<')]
+    lower_bounds = [c.strip() for c in conditions if c.strip().startswith('>') or c.strip().startswith('>=')]
+    if upper_bounds and not lower_bounds:
+        try:
+            ub_ver_str = upper_bounds[0].lstrip('<').lstrip('=').strip()
+            ub_ver = pkg_version.parse(ub_ver_str)
+            if _get_major(version) < _get_major(ub_ver) and _get_major(ub_ver) > 0:
+                # Major version jump detected - current version is in a different
+                # product generation.  Treat as NOT affected.
+                return False
+        except Exception:
+            pass
+
     all_conditions_met = True
-    
+
     for condition in conditions:
         condition = condition.strip()
         
@@ -268,7 +310,16 @@ def is_version_in_single_range(version, range_str: str) -> bool:
                     break
             except:
                 pass
-    
+        elif condition.startswith('='):
+            # Exact version match (e.g. "=5.2.4" inferred from "confirmed for 5.2.4")
+            try:
+                target = pkg_version.parse(condition[1:].strip())
+                if version != target:
+                    all_conditions_met = False
+                    break
+            except:
+                pass
+
     return all_conditions_met
 
 

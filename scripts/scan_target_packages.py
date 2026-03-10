@@ -181,7 +181,20 @@ for r in results:
         for cve in r['cves'][:5]:
             cve_id = str(cve.get('cve_id') or 'N/A')
             score = cve.get('cvss_score') or 0
-            sev = str(cve.get('severity') or 'N/A')
+            # Compute severity from CVSS score if not explicitly set
+            raw_sev = cve.get('severity')
+            if raw_sev and raw_sev != 'NONE':
+                sev = raw_sev
+            elif score >= 9.0:
+                sev = 'CRITICAL'
+            elif score >= 7.0:
+                sev = 'HIGH'
+            elif score >= 4.0:
+                sev = 'MEDIUM'
+            elif score > 0:
+                sev = 'LOW'
+            else:
+                sev = 'N/A'
             desc = str(cve.get('description') or '')[:80]
             print(f"    • {cve_id:<18} [{sev:<8}] CVSS:{score:.1f}  {desc}")
 

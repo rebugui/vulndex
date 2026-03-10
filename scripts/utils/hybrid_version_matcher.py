@@ -99,11 +99,16 @@ class HybridVersionMatcher:
         if match:
             return f"<={match.group(1)}"
         
-        # Pattern 3: "X.Y.Z and earlier"
-        match = re.search(r'(\d+\.\d+(?:\.\d+)?)\s+and\s+earlier', description, re.IGNORECASE)
+        # Pattern 3: "X.Y.Z and earlier/below/older"
+        match = re.search(r'(\d+\.\d+(?:\.\d+)?)\s+and\s+(?:earlier|below|older)', description, re.IGNORECASE)
         if match:
             return f"<={match.group(1)}"
-        
+
+        # Pattern 3b: "below X.Y.Z"
+        match = re.search(r'below\s+(\d+\.\d+(?:\.\d+)?)', description, re.IGNORECASE)
+        if match:
+            return f"<{match.group(1)}"
+
         # Pattern 4: "X.Y.Z to A.B.C"
         match = re.search(r'(\d+\.\d+(?:\.\d+)?)\s+to\s+(\d+\.\d+(?:\.\d+)?)', description, re.IGNORECASE)
         if match:
@@ -128,7 +133,12 @@ class HybridVersionMatcher:
         match = re.search(r'affects?\s+(\d+\.\d+(?:\.\d+)?)', description, re.IGNORECASE)
         if match:
             return f"={match.group(1)}"
-        
+
+        # Pattern 9: "confirmed for X.Y.Z" or "version X.Y.Z contains"
+        match = re.search(r'confirmed\s+for\s+(\d+\.\d+(?:\.\d+)?)', description, re.IGNORECASE)
+        if match:
+            return f"={match.group(1)}"
+
         return None
     
     def is_affected(self, cve: Dict, current_version: str) -> bool:
@@ -160,6 +170,21 @@ class HybridVersionMatcher:
             # Include by default
             return True
         
+        # Major-version-jump guard:
+        # If the extracted range is an upper-only bound (e.g. "<3.21.2") and the
+        # current version's major is strictly less than the upper bound's major,
+        # the CVE is for a different product generation – treat as NOT affected.
+        if range_str and range_str.startswith('<') and not range_str.startswith('<='):
+            try:
+                from packaging import version as pkg_version
+                upper_ver_str = range_str[1:].strip()
+                upper_ver = pkg_version.parse(upper_ver_str)
+                cur_ver = pkg_version.parse(current_version)
+                if cur_ver.major < upper_ver.major:
+                    return False
+            except Exception:
+                pass
+
         # Check if version is in range
         return self.version_comparator.is_in_range(current_version, range_str)
     
