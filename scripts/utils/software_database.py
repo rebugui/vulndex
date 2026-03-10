@@ -679,6 +679,14 @@ INDEPENDENT_SOFTWARE = {
         'aliases': ['apache-flink'],
         'description': 'Apache Flink'
     },
+    'airflow': {
+        'vendor': 'apache',
+        'product': 'airflow',
+        'cpe_prefix': 'cpe:2.3:a:apache:airflow',
+        'type': 'workflow_orchestration',
+        'aliases': ['apache-airflow'],
+        'description': 'Apache Airflow Workflow Orchestration'
+    },
     
     # ============================================
     # Virtualization

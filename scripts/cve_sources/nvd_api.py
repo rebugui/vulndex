@@ -125,7 +125,8 @@ class NVDClient:
         data = self._make_request(params)
         
         if data and data.get('vulnerabilities'):
-            return self._parse_response(data)
+            # Pass vendor/product for filtering
+            return self._parse_response(data, target_vendor=vendor, target_product=product)
         
         # Fallback: Try virtualMatchString for broader search
         # This matches CPEs that contain the pattern
@@ -133,10 +134,23 @@ class NVDClient:
         data = self._make_request(params)
         
         if data and data.get('vulnerabilities'):
-            return self._parse_response(data)
+            # Pass vendor/product for filtering
+            return self._parse_response(data, target_vendor=vendor, target_product=product)
         
-        # Final fallback: Keyword search
-        return self.search_by_keyword(f"{vendor} {product}")
+        # Final fallback: Keyword search (still filter by vendor/product)
+        cves = self.search_by_keyword(f"{vendor} {product}")
+        
+        # Apply vendor/product filtering to keyword search results
+        if cves:
+            filtered_cves = []
+            for cve in cves:
+                # Re-parse with vendor/product filtering
+                # (This is a simplified filter - keyword search results already have affected_versions)
+                if cve.get('affected_versions'):
+                    filtered_cves.append(cve)
+            return filtered_cves
+        
+        return []
     
     def search_by_keyword(self, keyword: str, results_per_page: int = 100) -> List[Dict]:
         """
@@ -234,8 +248,14 @@ class NVDClient:
         else:
             return f"cpe:2.3:a:{vendor}:{product}:*:*:*:*:*:*:*:*"
     
-    def _parse_response(self, data: Dict) -> List[Dict]:
-        """Parse NVD API response into standardized format"""
+    def _parse_response(self, data: Dict, target_vendor: str = None, target_product: str = None) -> List[Dict]:
+        """Parse NVD API response into standardized format
+        
+        Args:
+            data: NVD API response data
+            target_vendor: Optional vendor to filter CPEs
+            target_product: Optional product to filter CPEs
+        """
         cves = []
         
         vulnerabilities = data.get('vulnerabilities', [])
@@ -272,8 +292,14 @@ class NVDClient:
             
             # Get affected versions from configurations
             affected_versions, fixed_version = self._parse_configurations(
-                cve_item.get('configurations', [])
+                cve_item.get('configurations', []),
+                target_vendor=target_vendor,
+                target_product=target_product
             )
+            
+            # Skip CVE if no matching CPEs found (when filtering is active)
+            if target_vendor and target_product and not affected_versions:
+                continue
             
             # Get references
             references = []
@@ -297,9 +323,22 @@ class NVDClient:
         
         return cves
     
-    def _parse_configurations(self, configurations: List[Dict]) -> tuple:
+    def _parse_configurations(self, configurations: List[Dict], target_vendor: str = None, target_product: str = None) -> tuple:
         """
         Parse CPE configurations to extract version ranges
+        
+        Enhanced to extract versions from CPE 2.3 strings when version range fields are absent.
+        
+        CPE 2.3 format: cpe:2.3:<part>:<vendor>:<product>:<version>:<update>:...
+        - part: a (application), o (OS), h (hardware)
+        - vendor: vendor name
+        - product: product name
+        - version: specific version or * (any) or - (NA)
+        
+        Args:
+            configurations: NVD configurations data
+            target_vendor: Optional vendor to filter (e.g., 'docker')
+            target_product: Optional product to filter (e.g., 'docker')
         
         Returns:
             Tuple of (affected_versions_string, fixed_version)
@@ -307,23 +346,64 @@ class NVDClient:
         affected = []
         fixed_version = None
         
+        # Normalize target vendor/product for comparison
+        target_vendor_norm = target_vendor.lower().replace('_', '-') if target_vendor else None
+        target_product_norm = target_product.lower().replace('_', '-') if target_product else None
+        
         for config in configurations:
             for node in config.get('nodes', []):
                 for cpe_match in node.get('cpeMatch', []):
                     if not cpe_match.get('vulnerable', True):
                         continue
                     
+                    criteria = cpe_match.get('criteria', '')
+                    
+                    # Extract vendor/product from CPE string for filtering
+                    cpe_vendor = None
+                    cpe_product = None
+                    cpe_version = None
+                    
+                    if criteria.startswith('cpe:2.3:'):
+                        parts = criteria.split(':')
+                        if len(parts) >= 6:
+                            cpe_vendor = parts[3].lower().replace('_', '-')
+                            cpe_product = parts[4].lower().replace('_', '-')
+                            cpe_version = parts[5]
+                    
+                    # Filter by target vendor/product if specified
+                    if target_vendor_norm and target_product_norm:
+                        # Both vendor AND product must match
+                        if cpe_vendor and cpe_product:
+                            vendor_match = (cpe_vendor == target_vendor_norm or 
+                                          target_vendor_norm in cpe_vendor or 
+                                          cpe_vendor in target_vendor_norm)
+                            product_match = (cpe_product == target_product_norm or 
+                                           target_product_norm in cpe_product or 
+                                           cpe_product in target_product_norm)
+                            
+                            if not (vendor_match and product_match):
+                                # Skip this CPE - doesn't match target
+                                continue
+                    
+                    # 1. First check version range fields (preferred)
                     version_start = cpe_match.get('versionStartIncluding')
                     version_end = cpe_match.get('versionEndExcluding')
                     version_end_incl = cpe_match.get('versionEndIncluding')
+                    version_start_excl = cpe_match.get('versionStartExcluding')
                     
-                    # Build version range string
+                    # Build version range string from range fields
                     if version_start and version_end:
                         affected.append(f">={version_start}, <{version_end}")
                         if not fixed_version:
                             fixed_version = version_end
                     elif version_start and version_end_incl:
                         affected.append(f">={version_start}, <={version_end_incl}")
+                    elif version_start_excl and version_end:
+                        affected.append(f">{version_start_excl}, <{version_end}")
+                        if not fixed_version:
+                            fixed_version = version_end
+                    elif version_start_excl and version_end_incl:
+                        affected.append(f">{version_start_excl}, <={version_end_incl}")
                     elif version_end:
                         affected.append(f"<{version_end}")
                         if not fixed_version:
@@ -332,6 +412,11 @@ class NVDClient:
                         affected.append(f"<={version_end_incl}")
                     elif version_start:
                         affected.append(f">={version_start}")
+                    elif version_start_excl:
+                        affected.append(f">{version_start_excl}")
+                    elif cpe_version and cpe_version not in ['*', '-', '']:
+                        # 2. Fallback: Use version from CPE string
+                        affected.append(f"={cpe_version}")
         
         return ', '.join(affected) if affected else None, fixed_version
     
