@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """
 Version Filtering Utilities for CVE Scanner
+Uses Hybrid Version Matcher (Rules + Regex + ML)
 """
 
 import re
@@ -12,6 +13,14 @@ import os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from version_compare import VersionComparator
+
+# Try to import hybrid matcher
+try:
+    from hybrid_version_matcher import HybridVersionMatcher
+    HYBRID_MATCHER_AVAILABLE = True
+except ImportError:
+    HYBRID_MATCHER_AVAILABLE = False
+    print("[WARNING] Hybrid matcher not available, using basic filtering")
 
 
 def extract_versions_from_description(description: str, product_name: str) -> List[str]:
@@ -91,7 +100,7 @@ def infer_version_range_from_description(description: str, product_name: str) ->
 def is_version_affected(cve: Dict, current_version: str, product_name: str = None) -> bool:
     """Check if current version is affected by CVE
     
-    Phase 2 improvement: Enhanced version range matching with multiple formats support.
+    Phase 2 improvement: Uses hybrid version matching (Rules + Regex + ML).
     
     Args:
         cve: CVE dictionary with affected_versions field
@@ -101,6 +110,15 @@ def is_version_affected(cve: Dict, current_version: str, product_name: str = Non
     Returns:
         True if current version is affected, False otherwise
     """
+    # Try hybrid matcher first (if available)
+    if HYBRID_MATCHER_AVAILABLE:
+        try:
+            matcher = HybridVersionMatcher(use_ml=True)
+            return matcher.is_affected(cve, current_version)
+        except Exception as e:
+            print(f"[WARNING] Hybrid matcher failed: {e}, using fallback")
+    
+    # Fallback to basic matching
     comparator = VersionComparator()
     
     # 1. affected_versions 확인 (Phase 2: 개선된 파싱)
