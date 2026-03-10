@@ -203,7 +203,10 @@ class NVDClient:
             'flask': 'palletsprojects',
             'numpy': 'numpy',
             'pandas': 'pandas',
-            'requests': 'python-requests'
+            'requests': 'python-requests',
+            'tensorflow': 'google',  # 추가
+            'tensorflow-gpu': 'google',
+            'tensorflow-cpu': 'google',
         }
         
         # Normalize package name
@@ -211,6 +214,10 @@ class NVDClient:
         
         # Get vendor
         vendor = vendor_mappings.get(normalized, '*')
+        
+        # If vendor is unknown (*), return None to use keyword search
+        if vendor == '*':
+            return None
         
         # Construct CPE
         product = package_name.lower().replace(':', '\\:')
