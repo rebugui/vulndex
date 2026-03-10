@@ -62,7 +62,18 @@ class HybridVersionMatcher:
         # Stage 1: Rule-based (90% coverage, 0.001s)
         range_str = cve.get('affected_versions', '')
         if range_str and range_str != 'N/A':
-            return range_str
+            # Ignore overly broad ">=0" ranges without a fixed_version.
+            # OSV sometimes returns ">=0" for all affected packages, which
+            # is effectively "unknown" and would match every version.
+            cleaned = ','.join(p.strip() for p in range_str.split(',') if p.strip() != '>=0')
+            if cleaned:
+                return cleaned
+            # If only ">=0" ranges remain and there IS a fixed_version,
+            # use fixed_version as an upper bound.
+            fixed = cve.get('fixed_version')
+            if fixed:
+                return f"<{fixed}"
+            # Otherwise fall through to Stage 2 (regex from description)
         
         # Stage 2: Regex-based (8% coverage, 0.01s)
         description = cve.get('description', '')
@@ -156,9 +167,10 @@ class HybridVersionMatcher:
         range_str = self.extract_version_range(cve)
         
         if not range_str:
-            # No version info, use conservative approach
-            # Check CVE year
+            # No version info extracted from any source.
             cve_id = cve.get('cve_id', '')
+
+            # If there's a CVE ID, apply year-based heuristic
             if cve_id:
                 match = re.match(r'CVE-(\d{4})-', cve_id)
                 if match:
@@ -166,9 +178,21 @@ class HybridVersionMatcher:
                     # Exclude old CVEs (before 2020)
                     if cve_year < 2020:
                         return False
-            
-            # Include by default
-            return True
+                # Recent CVE with no version data: include conservatively
+                return True
+
+            # No CVE ID AND no version range AND no fixed_version:
+            # this is very low quality data (likely from OSV without
+            # proper affected-version annotations).  Exclude it.
+            fixed = cve.get('fixed_version')
+            if not fixed:
+                return False
+
+            # Has fixed_version but no CVE ID: check if current < fixed
+            try:
+                return self.version_comparator.compare(current_version, fixed) < 0
+            except Exception:
+                return False
         
         # Major-version-jump guard:
         # If the extracted range is an upper-only bound (e.g. "<3.21.2") and the

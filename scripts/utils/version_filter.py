@@ -164,13 +164,22 @@ def is_version_affected(cve: Dict, current_version: str, product_name: str = Non
         if match:
             cve_year = int(match.group(1))
             # 2020년 이전 CVE는 최신 버전에 영향을 미칠 가능성이 낮음
-            # (단, 이것은 휴리스틱이므로 사용자에게 알림 필요)
             if cve_year < 2020:
-                # 오래된 CVE는 제외 (사용자가 명시적으로 요청하지 않는 한)
                 return False
-    
-    # 5. 그 외의 경우 보수적으로 포함
-    return True
+        # 최신 CVE는 보수적으로 포함
+        return True
+
+    # 5. CVE ID도 없고 버전 범위도 없고 fixed_version도 없으면
+    # 데이터 품질이 너무 낮아 신뢰할 수 없음 → 제외
+    fixed_version = cve.get('fixed_version')
+    if not fixed_version:
+        return False
+
+    # fixed_version만 있는 경우: 현재 버전이 fixed_version보다 낮으면 영향 있음
+    if comparator.compare(current_version, fixed_version) < 0:
+        return True
+
+    return False
 
 
 def is_version_in_range_enhanced(version: str, range_str: str) -> bool:
