@@ -42,20 +42,20 @@ scanner = CVEScanner(
 
 # 스캔 대상 패키지
 packages = [
-    ('docker', '28.1.1', 'System'),
-    ('docker-compose', '2.35.1', 'System'),
+    ('docker', '28.1.1', 'software'),
+    ('docker-compose', '2.35.1', 'software'),
     ('airflow', '2.11.0', 'PyPI'),
-    ('redis', '7.2', 'System'),
-    ('nifi', '2.14.0', 'System'),
+    ('redis', '7.2', 'software'),
+    ('nifi', '2.14.0', 'software'),
     ('openmetadata', '1.8.7', 'PyPI'),
     ('poetry', '2.1.3', 'PyPI'),
-    ('python', '3.11.13', 'System'),
-    ('gitlab', '18.2.1', 'System'),
-    ('nexus', '2.15.2-03', 'System'),
-    ('jenkins', '2.414.3', 'System'),
+    ('python', '3.11.13', 'software'),
+    ('gitlab', '18.2.1', 'software'),
+    ('nexus', '2.15.2-03', 'software'),
+    ('jenkins', '2.414.3', 'software'),
     ('umami', '2.18.1', 'npm'),
-    ('grafana', '11.6', 'System'),
-    ('prometheus', '3.4.0', 'System')
+    ('grafana', '11.6', 'software'),
+    ('prometheus', '3.4.0', 'software')
 ]
 
 print("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
