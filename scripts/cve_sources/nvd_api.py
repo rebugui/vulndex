@@ -19,6 +19,39 @@ class NVDClient:
     BASE_URL = "https://services.nvd.nist.gov/rest/json/cves/2.0"
     SOURCE_NAME = "NVD"
     
+    # Vendor/Product aliases for flexible matching
+    VENDOR_ALIASES = {
+        'redis': ['redis', 'redislabs', 'redis-server', 'redis_io'],
+        'grafana': ['grafana', 'grafana-labs', 'grafanalabs'],
+        'python': ['python', 'python-software-foundation', 'python_software_foundation', 'psf'],
+        'docker': ['docker', 'docker-inc', 'dockerinc', 'moby'],
+        'nginx': ['nginx', 'nginxinc', 'nginx-inc', 'f5'],
+        'nodejs': ['nodejs', 'node-js', 'node.js', 'nodejs_foundation'],
+        'oracle': ['oracle', 'oracle-corporation'],
+        'apache': ['apache', 'apache-software-foundation', 'apache_software_foundation', 'asf'],
+        'mysql': ['mysql', 'oracle', 'mariadb'],
+        'tensorflow': ['tensorflow', 'google', 'tensorflow-team'],
+        'linux': ['linux', 'linux-foundation', 'canonical', 'redhat', 'debian'],
+        'openssl': ['openssl', 'openssl-project', 'openssl_project'],
+        'curl': ['curl', 'curl-project', 'haxx', 'daniel_stenberg'],
+        'git': ['git', 'git-project', 'git-scm', 'git_for_windows'],
+    }
+    
+    PRODUCT_ALIASES = {
+        'redis': ['redis', 'redis-server', 'redis_cache'],
+        'grafana': ['grafana', 'grafana-enterprise', 'grafana_oss'],
+        'python': ['python', 'cpython', 'python3'],
+        'docker': ['docker', 'docker-engine', 'docker-ce', 'docker-ee', 'moby'],
+        'nginx': ['nginx', 'nginx-plus', 'nginx-open-source', 'nginx_ingress'],
+        'nodejs': ['node.js', 'nodejs', 'node-js', 'node'],
+        'mysql': ['mysql', 'mysql-server', 'mysql-community', 'mysql-enterprise'],
+        'tensorflow': ['tensorflow', 'tensorflow-gpu', 'tensorflow-cpu'],
+        'linux': ['linux', 'linux-kernel', 'kernel'],
+        'openssl': ['openssl', 'openssl-fips'],
+        'curl': ['curl', 'libcurl'],
+        'git': ['git', 'git-for-windows', 'git_scm'],
+    }
+    
     def __init__(self, api_key: Optional[str] = None, quiet: bool = False, max_retries: int = 3):
         """
         Initialize NVD client
@@ -323,11 +356,75 @@ class NVDClient:
         
         return cves
     
+    def _normalize_name_with_aliases(self, name: str, aliases_dict: Dict[str, List[str]]) -> str:
+        """
+        Normalize name using aliases dictionary
+        
+        Args:
+            name: Name to normalize (e.g., 'redislabs')
+            aliases_dict: Dictionary of canonical names to aliases
+            
+        Returns:
+            Canonical name (e.g., 'redis')
+        """
+        if not name:
+            return name
+        
+        name_lower = name.lower().replace('_', '-')
+        
+        # Check if name is a canonical name
+        if name_lower in aliases_dict:
+            return name_lower
+        
+        # Check if name is an alias
+        for canonical, aliases in aliases_dict.items():
+            if name_lower in aliases or name_lower == canonical:
+                return canonical
+        
+        return name_lower
+    
+    def _matches_with_aliases(self, cpe_name: str, target_name: str, aliases_dict: Dict[str, List[str]]) -> bool:
+        """
+        Check if CPE name matches target name using aliases
+        
+        Args:
+            cpe_name: Name from CPE string (e.g., 'redislabs')
+            target_name: Target name to match (e.g., 'redis')
+            aliases_dict: Dictionary of canonical names to aliases
+            
+        Returns:
+            True if names match (including via aliases)
+        """
+        if not cpe_name or not target_name:
+            return False
+        
+        # Normalize both names
+        cpe_canonical = self._normalize_name_with_aliases(cpe_name, aliases_dict)
+        target_canonical = self._normalize_name_with_aliases(target_name, aliases_dict)
+        
+        # Check exact match after normalization
+        if cpe_canonical == target_canonical:
+            return True
+        
+        # Check partial match (substring)
+        if target_canonical in cpe_canonical or cpe_canonical in target_canonical:
+            return True
+        
+        # Check if target is in CPE name's aliases
+        cpe_lower = cpe_name.lower().replace('_', '-')
+        target_lower = target_name.lower().replace('_', '-')
+        
+        if cpe_lower == target_lower or target_lower in cpe_lower or cpe_lower in target_lower:
+            return True
+        
+        return False
+    
     def _parse_configurations(self, configurations: List[Dict], target_vendor: str = None, target_product: str = None) -> tuple:
         """
         Parse CPE configurations to extract version ranges
         
         Enhanced to extract versions from CPE 2.3 strings when version range fields are absent.
+        Uses vendor/product aliases for flexible matching to avoid false negatives.
         
         CPE 2.3 format: cpe:2.3:<part>:<vendor>:<product>:<version>:<update>:...
         - part: a (application), o (OS), h (hardware)
@@ -370,20 +467,21 @@ class NVDClient:
                             cpe_product = parts[4].lower().replace('_', '-')
                             cpe_version = parts[5]
                     
-                    # Filter by target vendor/product if specified
+                    # Filter by target vendor/product if specified (RELAXED LOGIC)
                     if target_vendor_norm and target_product_norm:
-                        # Both vendor AND product must match
-                        if cpe_vendor and cpe_product:
-                            vendor_match = (cpe_vendor == target_vendor_norm or 
-                                          target_vendor_norm in cpe_vendor or 
-                                          cpe_vendor in target_vendor_norm)
-                            product_match = (cpe_product == target_product_norm or 
-                                           target_product_norm in cpe_product or 
-                                           cpe_product in target_product_norm)
-                            
-                            if not (vendor_match and product_match):
-                                # Skip this CPE - doesn't match target
-                                continue
+                        # Use aliases for flexible matching
+                        vendor_match = self._matches_with_aliases(
+                            cpe_vendor, target_vendor_norm, self.VENDOR_ALIASES
+                        )
+                        product_match = self._matches_with_aliases(
+                            cpe_product, target_product_norm, self.PRODUCT_ALIASES
+                        )
+                        
+                        # RELAXED: Only require product match OR vendor match
+                        # This reduces false negatives for packages with inconsistent CPE naming
+                        if not (vendor_match or product_match):
+                            # Neither vendor nor product matches - skip this CPE
+                            continue
                     
                     # 1. First check version range fields (preferred)
                     version_start = cpe_match.get('versionStartIncluding')
@@ -417,6 +515,10 @@ class NVDClient:
                     elif cpe_version and cpe_version not in ['*', '-', '']:
                         # 2. Fallback: Use version from CPE string
                         affected.append(f"={cpe_version}")
+                    elif cpe_version == '*':
+                        # 3. Wildcard version: affects all versions
+                        # Mark with special indicator (will be handled by version filter)
+                        affected.append('*')
         
         return ', '.join(affected) if affected else None, fixed_version
     
