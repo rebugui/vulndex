@@ -2,12 +2,79 @@
 """
 대규모 CVE 정확성 테스트를 위한 테스트 케이스 생성
 목표: 1000개+ 테스트 케이스 (7개 생태계 균등 분배)
+- 사용자 14개 대상 소프트웨어 추가
+- Known-CVE 시드 ~50개 (recall 측정 앵커)
+- 중복 제거
+- test_case_id 필드 추가
 """
 
 import json
 import random
 from datetime import datetime
 from pathlib import Path
+
+# Known-CVE 시드 (ground truth 교정용 recall anchor)
+# 형식: (package, version, ecosystem, [known_cves])
+KNOWN_CVE_SEEDS = [
+    # Maven - Log4Shell
+    ("org.apache.logging.log4j:log4j-core", "2.14.0", "maven", ["CVE-2021-44228", "CVE-2021-45046"]),
+    ("org.apache.logging.log4j:log4j-core", "2.0", "maven", ["CVE-2021-44228", "CVE-2021-45046"]),
+    # PyPI
+    ("django", "2.2.0", "pypi", ["CVE-2021-33203"]),
+    ("django", "3.0.0", "pypi", ["CVE-2021-33203", "CVE-2021-31542"]),
+    ("flask", "1.0.0", "pypi", ["CVE-2023-30861"]),
+    ("requests", "2.20.0", "pypi", ["CVE-2023-32681"]),
+    ("urllib3", "1.25.0", "pypi", ["CVE-2021-33503", "CVE-2023-45803"]),
+    ("pillow", "7.0.0", "pypi", ["CVE-2021-25287", "CVE-2021-25288"]),
+    ("cryptography", "3.0.0", "pypi", ["CVE-2023-49083"]),
+    ("jinja2", "2.10.0", "pypi", ["CVE-2024-22195"]),
+    ("certifi", "2020.12.5", "pypi", ["CVE-2023-37920"]),
+    ("werkzeug", "2.0.0", "pypi", ["CVE-2023-46136"]),
+    ("pyyaml", "5.1.0", "pypi", ["CVE-2020-14343"]),
+    ("twisted", "20.0.0", "pypi", ["CVE-2022-21712"]),
+    ("starlette", "0.14.0", "pypi", ["CVE-2023-29159"]),
+    ("setuptools", "54.0", "pypi", ["CVE-2024-6345"]),
+    # npm
+    ("lodash", "4.17.0", "npm", ["CVE-2020-28500", "CVE-2021-23337"]),
+    ("express", "4.17.0", "npm", ["CVE-2024-29041"]),
+    ("axios", "0.21.0", "npm", ["CVE-2023-45857"]),
+    ("jsonwebtoken", "8.5.0", "npm", ["CVE-2022-23529"]),
+    ("next", "12.0.0", "npm", ["CVE-2024-34350"]),
+    ("vite", "4.0.0", "npm", ["CVE-2024-23331"]),
+    ("electron", "20.0.0", "npm", ["CVE-2023-44402"]),
+    ("socket.io", "4.0.0", "npm", ["CVE-2024-38355"]),
+    # Maven
+    ("com.fasterxml.jackson.core:jackson-databind", "2.10.0", "maven", ["CVE-2020-36518"]),
+    ("org.springframework.boot:spring-boot", "2.5.0", "maven", ["CVE-2022-22965"]),
+    ("org.springframework:spring-framework", "5.2.0", "maven", ["CVE-2022-22965"]),
+    ("mysql:mysql-connector-java", "8.0.0", "maven", ["CVE-2023-21971"]),
+    ("io.netty:netty-all", "4.1.0", "maven", ["CVE-2021-21290"]),
+    ("org.bouncycastle:bcprov-jdk15on", "1.60", "maven", ["CVE-2020-15522"]),
+    # Go
+    ("golang.org/x/crypto", "0.3.0", "golang", ["CVE-2022-27191"]),
+    ("golang.org/x/net", "0.3.0", "golang", ["CVE-2022-41723"]),
+    ("github.com/gin-gonic/gin", "1.7.0", "golang", ["CVE-2023-26125"]),
+    ("github.com/docker/docker", "20.10.0", "golang", ["CVE-2024-21626"]),
+    ("github.com/containerd/containerd", "1.5.0", "golang", ["CVE-2022-23648"]),
+    # RubyGems
+    ("rails", "6.0.0", "rubygems", ["CVE-2022-32224"]),
+    ("nokogiri", "1.11.0", "rubygems", ["CVE-2022-24836"]),
+    ("rack", "2.2.0", "rubygems", ["CVE-2022-30122"]),
+    ("puma", "5.0.0", "rubygems", ["CVE-2022-24790"]),
+    # Packagist
+    ("guzzlehttp/guzzle", "7.0.0", "packagist", ["CVE-2022-31090"]),
+    ("symfony/symfony", "5.0.0", "packagist", ["CVE-2022-24894"]),
+    ("laravel/framework", "8.0.0", "packagist", ["CVE-2021-43808"]),
+    # Software
+    ("openssl", "1.1.1", "software", ["CVE-2022-0778"]),
+    ("openssh", "8.0", "software", ["CVE-2023-38408"]),
+    ("curl", "7.70.0", "software", ["CVE-2023-27534"]),
+    ("nginx", "1.20.0", "software", ["CVE-2022-41741"]),
+    ("docker", "20.10.0", "software", ["CVE-2024-21626"]),
+    ("git", "2.30.0", "software", ["CVE-2022-41903"]),
+    ("redis", "6.0", "software", ["CVE-2022-24736"]),
+    ("postgresql", "13.0", "software", ["CVE-2022-1552"]),
+]
 
 # 각 생태계별 인기 패키지 목록 (실제 취약점이 있는 것들 위주)
 POPULAR_PACKAGES = {
@@ -52,7 +119,7 @@ POPULAR_PACKAGES = {
         ("starlette", ["0.14.0", "0.16.0", "0.20.0", "0.25.0", "0.30.0"]),
         ("uvicorn", ["0.15.0", "0.18.0", "0.20.0", "0.22.0", "0.24.0"]),
         ("pydantic", ["1.7.0", "1.8.0", "1.10.0", "2.0.0", "2.5.0"]),
-        # 추가 40개
+        # 추가
         ("boto3", ["1.17.0", "1.20.0", "1.25.0", "1.28.0", "1.34.0"]),
         ("botocore", ["1.20.0", "1.23.0", "1.28.0", "1.31.0", "1.34.0"]),
         ("awscli", ["1.19.0", "1.22.0", "1.27.0", "1.30.0", "1.32.0"]),
@@ -68,7 +135,6 @@ POPULAR_PACKAGES = {
         ("torch", ["1.8.0", "1.10.0", "1.12.0", "2.0.0", "2.2.0"]),
         ("keras", ["2.6.0", "2.8.0", "2.10.0", "2.12.0", "2.15.0"]),
         ("opencv-python", ["4.5.0", "4.6.0", "4.7.0", "4.8.0", "4.9.0"]),
-        ("pillow", ["8.0.0", "8.4.0", "9.0.0", "9.5.0", "10.2.0"]),
         ("beautifulsoup4", ["4.9.0", "4.10.0", "4.11.0", "4.12.0"]),
         ("selenium", ["3.141.0", "4.0.0", "4.5.0", "4.10.0", "4.18.0"]),
         ("pytest", ["6.0.0", "6.2.0", "7.0.0", "7.2.0", "7.4.0"]),
@@ -94,9 +160,8 @@ POPULAR_PACKAGES = {
         ("certifi", ["2020.12.5", "2021.10.8", "2022.12.7", "2023.7.22", "2024.2.2"]),
         ("charset-normalizer", ["2.0.0", "2.1.0", "3.0.0", "3.3.0", "3.4.0"]),
         ("idna", ["3.1", "3.2", "3.3", "3.4", "3.6"]),
-        ("urllib3", ["1.26.0", "1.26.5", "1.26.18", "2.0.0", "2.1.0"]),
     ],
-    
+
     "npm": [
         # 웹 프레임워크
         ("express", ["4.17.0", "4.17.1", "4.18.0", "4.18.1", "4.18.2"]),
@@ -134,7 +199,7 @@ POPULAR_PACKAGES = {
         ("prisma", ["3.0.0", "4.0.0", "4.10.0", "5.0.0", "5.7.0"]),
         ("electron", ["12.0.0", "15.0.0", "20.0.0", "25.0.0", "28.0.0"]),
         ("npm", ["7.0.0", "8.0.0", "9.0.0", "10.0.0", "10.2.0"]),
-        # 추가 10개
+        # 추가
         ("yargs", ["16.0.0", "17.0.0", "17.5.0", "17.7.0"]),
         ("commander", ["7.0.0", "8.0.0", "9.0.0", "10.0.0", "11.0.0"]),
         ("chalk", ["4.0.0", "4.1.0", "5.0.0", "5.3.0"]),
@@ -146,7 +211,7 @@ POPULAR_PACKAGES = {
         ("dotenv", ["10.0.0", "16.0.0", "16.3.0"]),
         ("debug", ["4.3.0", "4.3.3", "4.3.4"]),
     ],
-    
+
     "maven": [
         # 스프링
         ("org.springframework:spring-framework", ["5.0.0", "5.2.0", "5.3.0", "5.3.20", "6.0.0"]),
@@ -187,7 +252,7 @@ POPULAR_PACKAGES = {
         ("io.quarkus:quarkus-core", ["2.0.0", "2.10.0", "2.16.0", "3.0.0", "3.6.0"]),
         ("org.hibernate:hibernate-core", ["5.4.0", "5.6.0", "6.0.0", "6.2.0", "6.4.0"]),
     ],
-    
+
     "golang": [
         # 웹 프레임워크
         ("github.com/gin-gonic/gin", ["1.7.0", "1.8.0", "1.9.0", "1.9.1"]),
@@ -230,7 +295,7 @@ POPULAR_PACKAGES = {
         ("github.com/lib/pq", ["1.9.0", "1.10.0", "1.10.9"]),
         ("github.com/go-sql-driver/mysql", ["1.5.0", "1.6.0", "1.7.0", "1.7.1"]),
     ],
-    
+
     "rubygems": [
         # 웹 프레임워크
         ("rails", ["6.0.0", "6.1.0", "7.0.0", "7.1.0"]),
@@ -260,7 +325,7 @@ POPULAR_PACKAGES = {
         ("omniauth", ["2.0.0", "2.1.0"]),
         ("rack-proxy", ["0.7.0", "0.7.2"]),
     ],
-    
+
     "packagist": [
         # 웹 프레임워크
         ("laravel/framework", ["8.0.0", "9.0.0", "10.0.0"]),
@@ -287,7 +352,7 @@ POPULAR_PACKAGES = {
         ("mockery/mockery", ["1.4.0", "1.5.0", "1.6.0"]),
         ("webmozart/assert", ["1.10.0", "1.11.0"]),
     ],
-    
+
     "software": [
         # 브라우저
         ("chrome", ["90.0", "100.0", "110.0", "120.0"]),
@@ -300,8 +365,8 @@ POPULAR_PACKAGES = {
         ("mysql", ["8.0.0", "8.0.20", "8.0.30", "8.0.35"]),
         ("postgresql", ["13.0", "14.0", "15.0", "16.0"]),
         ("redis", ["6.0", "6.2", "7.0", "7.2"]),
-        # 컨테이너
-        ("docker", ["20.10.0", "23.0.0", "24.0.0", "25.0.0"]),
+        # 컨테이너 — 사용자 14개 대상 중
+        ("docker", ["20.10.0", "23.0.0", "24.0.0", "25.0.0", "28.1.1"]),
         ("containerd", ["1.5.0", "1.6.0", "1.7.0"]),
         ("runc", ["1.0.0", "1.1.0", "1.1.10"]),
         # 가상화
@@ -326,14 +391,29 @@ POPULAR_PACKAGES = {
         ("zsh", ["5.8", "5.9"]),
         ("tmux", ["3.0", "3.2", "3.3"]),
         ("vim", ["8.2", "9.0", "9.1"]),
+        # 사용자 14개 대상 추가
+        ("airflow", ["2.5.0", "2.8.0", "2.11.0"]),
+        ("jenkins", ["2.400", "2.414.3", "2.426.1"]),
+        ("grafana", ["9.0.0", "10.0.0", "10.2.0"]),
+        ("prometheus", ["2.40.0", "2.45.0", "2.48.0"]),
+        ("elasticsearch", ["7.17.0", "8.0.0", "8.11.0"]),
+        ("mongodb", ["5.0.0", "6.0.0", "7.0.0"]),
+        ("kafka", ["3.0.0", "3.5.0", "3.6.0"]),
+        ("haproxy", ["2.6.0", "2.8.0", "2.9.0"]),
+        ("envoy", ["1.25.0", "1.27.0", "1.28.0"]),
+        ("traefik", ["2.10.0", "2.11.0", "3.0.0"]),
+        ("consul", ["1.15.0", "1.16.0", "1.17.0"]),
+        ("vault", ["1.13.0", "1.14.0", "1.15.0"]),
+        ("terraform", ["1.5.0", "1.6.0", "1.7.0"]),
+        ("ansible", ["2.14.0", "2.15.0", "2.16.0"]),
     ],
 }
 
+
 def generate_test_cases():
-    """생태계별 균등 분배 테스트 케이스 생성"""
-    
+    """생태계별 균등 분배 테스트 케이스 생성 (중복 제거, known_cves 시드 포함)"""
+
     # 목표: 총 1000개 이상
-    # PyPI: 300, npm: 200, Maven: 150, Go: 150, RubyGems: 100, Packagist: 50, Software: 50
     targets = {
         "pypi": 300,
         "npm": 200,
@@ -343,82 +423,139 @@ def generate_test_cases():
         "packagist": 50,
         "software": 50,
     }
-    
+
+    # 1단계: Known-CVE 시드를 먼저 등록 (ecosystem별로 분류)
+    seed_lookup = {}  # (ecosystem, package, version) -> known_cves
+    for pkg, ver, eco, cves in KNOWN_CVE_SEEDS:
+        seed_lookup[(eco, pkg, ver)] = cves
+
     test_cases = []
-    
+    seen = set()  # 중복 방지: (ecosystem, package, version)
+
     for ecosystem, target_count in targets.items():
         packages = POPULAR_PACKAGES.get(ecosystem, [])
         if not packages:
             continue
-        
+
         ecosystem_cases = []
         cases_per_package = max(1, target_count // len(packages))
-        
+
         for package_name, versions in packages:
-            # 각 패키지당 versions에서 랜덤하게 선택
             available_versions = versions.copy()
             random.shuffle(available_versions)
-            
-            # 목표 개수만큼 선택 (중복 없이)
+
             selected_versions = available_versions[:cases_per_package]
-            
+
             for version in selected_versions:
+                key = (ecosystem, package_name, version)
+                if key in seen:
+                    continue
+                seen.add(key)
+
                 test_case = {
                     "ecosystem": ecosystem,
                     "package": package_name,
                     "version": version,
-                    "expected_cves": "unknown",  # 검증 전
+                    "expected_cves": "unknown",
                 }
+
+                # known_cves 시드 추가
+                known = seed_lookup.get(key)
+                if known:
+                    test_case["known_cves"] = known
+
                 ecosystem_cases.append(test_case)
-        
+
+        # Known-CVE 시드 중 아직 미포함된 것 추가
+        for (eco, pkg, ver), cves in seed_lookup.items():
+            if eco != ecosystem:
+                continue
+            key = (eco, pkg, ver)
+            if key in seen:
+                continue
+            seen.add(key)
+            ecosystem_cases.append({
+                "ecosystem": eco,
+                "package": pkg,
+                "version": ver,
+                "expected_cves": "unknown",
+                "known_cves": cves,
+            })
+
         # 목표 개수에 맞게 조정
         if len(ecosystem_cases) > target_count:
-            ecosystem_cases = ecosystem_cases[:target_count]
+            # known_cves가 있는 케이스는 보존
+            seeded = [tc for tc in ecosystem_cases if "known_cves" in tc]
+            non_seeded = [tc for tc in ecosystem_cases if "known_cves" not in tc]
+            random.shuffle(non_seeded)
+            ecosystem_cases = seeded + non_seeded[:target_count - len(seeded)]
         elif len(ecosystem_cases) < target_count:
-            # 부족하면 랜덤하게 복제
-            while len(ecosystem_cases) < target_count:
-                duplicate = random.choice(ecosystem_cases).copy()
-                ecosystem_cases.append(duplicate)
-        
+            # 부족하면 패키지에서 추가 버전 선택
+            for package_name, versions in packages:
+                if len(ecosystem_cases) >= target_count:
+                    break
+                for version in versions:
+                    key = (ecosystem, package_name, version)
+                    if key not in seen:
+                        seen.add(key)
+                        ecosystem_cases.append({
+                            "ecosystem": ecosystem,
+                            "package": package_name,
+                            "version": version,
+                            "expected_cves": "unknown",
+                        })
+                        if len(ecosystem_cases) >= target_count:
+                            break
+
         test_cases.extend(ecosystem_cases)
         print(f"{ecosystem}: {len(ecosystem_cases)}개 생성")
-    
+
     # 랜덤 섞기
     random.shuffle(test_cases)
-    
+
+    # test_case_id 부여
+    for i, tc in enumerate(test_cases):
+        tc["id"] = i + 1
+
     return test_cases
+
 
 def save_test_cases(test_cases, output_dir):
     """테스트 케이스 저장"""
     output_path = Path(output_dir)
     output_path.mkdir(parents=True, exist_ok=True)
-    
+
+    # 시드 통계
+    seed_count = len([tc for tc in test_cases if "known_cves" in tc])
+
     # 전체 목록
     with open(output_path / "test_cases_1000.json", "w", encoding="utf-8") as f:
         json.dump({
             "generated_at": datetime.now().isoformat(),
             "total_count": len(test_cases),
+            "seed_count": seed_count,
             "ecosystems": {
                 eco: len([tc for tc in test_cases if tc["ecosystem"] == eco])
-                for eco in set(tc["ecosystem"] for tc in test_cases)
+                for eco in sorted(set(tc["ecosystem"] for tc in test_cases))
             },
             "test_cases": test_cases,
         }, f, indent=2, ensure_ascii=False)
-    
+
     # 생태계별 분리
     for ecosystem in set(tc["ecosystem"] for tc in test_cases):
         eco_cases = [tc for tc in test_cases if tc["ecosystem"] == ecosystem]
         with open(output_path / f"test_cases_{ecosystem}.json", "w", encoding="utf-8") as f:
             json.dump(eco_cases, f, indent=2, ensure_ascii=False)
-    
+
     # CSV 형식 (스캔용)
     with open(output_path / "test_cases_1000.csv", "w", encoding="utf-8") as f:
-        f.write("ecosystem,package,version\n")
+        f.write("id,ecosystem,package,version\n")
         for tc in test_cases:
-            f.write(f"{tc['ecosystem']},{tc['package']},{tc['version']}\n")
-    
-    print(f"\n✅ 총 {len(test_cases)}개 테스트 케이스 생성 완료")
-    print(f"📁 저장 위치: {output_path}")
+            f.write(f"{tc['id']},{tc['ecosystem']},{tc['package']},{tc['version']}\n")
+
+    print(f"\n총 {len(test_cases)}개 테스트 케이스 생성 완료 (시드: {seed_count}개)")
+    print(f"저장 위치: {output_path}")
+
 
 if __name__ == "__main__":
     random.seed(42)  # 재현 가능성

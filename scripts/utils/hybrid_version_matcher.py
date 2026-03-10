@@ -65,7 +65,13 @@ class HybridVersionMatcher:
             # Ignore overly broad ">=0" ranges without a fixed_version.
             # OSV sometimes returns ">=0" for all affected packages, which
             # is effectively "unknown" and would match every version.
-            cleaned = ','.join(p.strip() for p in range_str.split(',') if p.strip() != '>=0')
+            # Split by both "|" (OR) and "," (AND) to handle merged ranges.
+            parts = []
+            for or_part in range_str.split('|'):
+                sub_parts = [s.strip() for s in or_part.split(',') if s.strip() and s.strip() != '>=0']
+                if sub_parts:
+                    parts.append(','.join(sub_parts))
+            cleaned = ' | '.join(parts)
             if cleaned:
                 return cleaned
             # If only ">=0" ranges remain and there IS a fixed_version,
