@@ -24,10 +24,11 @@ print("║       🔧 Phase 1 & 2 개선사항 테스트                      �
 print("╚════════════════════════════════════════════════════════════╝")
 print()
 
-# API 키 설정
+# API 키 설정 (환경변수에서 가져오기)
+import os
 api_keys = {
-    'nvd': '***REMOVED***',
-    'github': '***REMOVED***'
+    'nvd': os.environ.get('NVD_API_KEY'),
+    'github': os.environ.get('GITHUB_TOKEN')
 }
 
 scanner = CVEScanner(
