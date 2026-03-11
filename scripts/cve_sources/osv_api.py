@@ -308,16 +308,26 @@ class OSVClient:
         # Get CVSS score
         cvss_score = None
         cvss_vector = None
-        
+
         for severity in vuln.get('severity', []):
             if severity.get('type') == 'CVSS_V3':
                 cvss_vector = severity.get('score')
-                # Extract base score from vector
                 cvss_score = self._extract_cvss_score(cvss_vector)
             elif severity.get('type') == 'CVSS_V2' and not cvss_score:
                 cvss_vector = severity.get('score')
                 cvss_score = self._extract_cvss_score(cvss_vector)
-        
+
+        # Fallback: use severity string from database_specific when CVSS vector is missing/unparseable
+        if cvss_score is None:
+            db_severity = (
+                vuln.get('database_specific', {}).get('severity', '') or
+                vuln.get('severity', [{}])[0].get('type', '') if vuln.get('severity') else ''
+            )
+            _severity_map = {
+                'CRITICAL': 9.5, 'HIGH': 7.5, 'MODERATE': 5.5, 'MEDIUM': 5.5, 'LOW': 2.0
+            }
+            cvss_score = _severity_map.get(db_severity.upper())
+
         # Get description
         summary = vuln.get('summary', '')
         details = vuln.get('details', '')
@@ -526,22 +536,58 @@ class OSVClient:
         return in_range
     
     def _extract_cvss_score(self, cvss_vector: str) -> Optional[float]:
-        """Extract CVSS base score from vector string"""
+        """Extract CVSS base score from vector string.
+
+        Tries the `cvss` library first (accurate calculation), then falls back
+        to a heuristic based on Impact/Exploitability sub-scores derived from
+        the vector components.
+        """
         if not cvss_vector:
             return None
-        
-        # CVSS vector format: CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H
-        # We need to calculate the score from the vector
-        # For simplicity, we'll use a lookup table for common vectors
-        # In a real implementation, you'd use the full CVSS calculator
-        
-        # Common CVSS v3.1 vector to score mappings
-        vector_scores = {
-            'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H': 10.0,
-            'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H': 9.8,
-            'CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:H': 8.8,
-            'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N': 7.5,
-            'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:H': 8.2,
-        }
-        
-        return vector_scores.get(cvss_vector)
+
+        # --- Try cvss library (pip install cvss) ---
+        try:
+            from cvss import CVSS3, CVSS2
+            if cvss_vector.startswith('CVSS:3'):
+                c = CVSS3(cvss_vector)
+                return float(c.base_score)
+            elif cvss_vector.startswith('CVSS:2') or not cvss_vector.startswith('CVSS:'):
+                c = CVSS2(cvss_vector)
+                return float(c.base_score)
+        except Exception:
+            pass
+
+        # --- Heuristic fallback: estimate from vector components ---
+        # Maps high/critical components → severity bucket → approximate score
+        try:
+            upper = cvss_vector.upper()
+            # Check Confidentiality, Integrity, Availability impact
+            impacts = []
+            for part in upper.split('/'):
+                if part.startswith(('C:', 'I:', 'A:')):
+                    impacts.append(part.split(':')[1])
+
+            high_impact = impacts.count('H')
+            none_impact = impacts.count('N')
+
+            # Check Privileges Required and User Interaction
+            pr_none = '/PR:N/' in upper
+            ui_none = '/UI:N/' in upper
+            av_network = '/AV:N/' in upper
+
+            if high_impact >= 2 and av_network and pr_none and ui_none:
+                return 9.8
+            elif high_impact >= 2 and av_network and pr_none:
+                return 8.8
+            elif high_impact >= 2 and av_network:
+                return 8.0
+            elif high_impact >= 1 and av_network and pr_none:
+                return 7.5
+            elif high_impact >= 1:
+                return 6.5
+            elif none_impact == 3:
+                return 5.0
+            else:
+                return 5.0
+        except Exception:
+            return None

@@ -441,23 +441,45 @@ class NVDClient:
             cve_item = vuln.get('cve', {})
             cve_id = cve_item.get('id')
             
-            # Get CVSS metrics
+            # Get CVSS metrics (try v3.1 → v3.0 → v2 in order; prefer Primary source)
             cvss_score = None
             cvss_vector = None
+            cvss_severity = None
             metrics = cve_item.get('metrics', {})
-            
-            if 'cvssMetricV31' in metrics:
-                cvss_data = metrics['cvssMetricV31'][0].get('cvssData', {})
-                cvss_score = cvss_data.get('baseScore')
-                cvss_vector = cvss_data.get('vectorString')
-            elif 'cvssMetricV30' in metrics:
-                cvss_data = metrics['cvssMetricV30'][0].get('cvssData', {})
-                cvss_score = cvss_data.get('baseScore')
-                cvss_vector = cvss_data.get('vectorString')
-            elif 'cvssMetricV2' in metrics:
-                cvss_data = metrics['cvssMetricV2'][0].get('cvssData', {})
-                cvss_score = cvss_data.get('baseScore')
-                cvss_vector = cvss_data.get('vectorString')
+
+            def _pick_best_metric(entries):
+                """Return Primary entry first, then any first entry."""
+                if not entries:
+                    return {}
+                for e in entries:
+                    if e.get('type') == 'Primary':
+                        return e.get('cvssData', {})
+                return entries[0].get('cvssData', {})
+
+            for metric_key in ('cvssMetricV31', 'cvssMetricV30', 'cvssMetricV2'):
+                if metric_key in metrics:
+                    cvss_data = _pick_best_metric(metrics[metric_key])
+                    cvss_score = cvss_data.get('baseScore')
+                    cvss_vector = cvss_data.get('vectorString')
+                    cvss_severity = cvss_data.get('baseSeverity')
+                    if cvss_score is not None:
+                        break
+
+            # Fallback: calculate score from vector using cvss library
+            if cvss_score is None and cvss_vector:
+                try:
+                    from cvss import CVSS3, CVSS2
+                    if cvss_vector.startswith('CVSS:3'):
+                        cvss_score = float(CVSS3(cvss_vector).base_score)
+                    else:
+                        cvss_score = float(CVSS2(cvss_vector).base_score)
+                except Exception:
+                    pass
+
+            # Last resort: map baseSeverity string → approximate score
+            if cvss_score is None and cvss_severity:
+                _sev_map = {'CRITICAL': 9.5, 'HIGH': 7.5, 'MEDIUM': 5.5, 'LOW': 2.0}
+                cvss_score = _sev_map.get(cvss_severity.upper())
             
             # Get description
             descriptions = cve_item.get('descriptions', [])
@@ -530,37 +552,39 @@ class NVDClient:
     def _matches_with_aliases(self, cpe_name: str, target_name: str, aliases_dict: Dict[str, List[str]]) -> bool:
         """
         Check if CPE name matches target name using aliases
-        
+
         Args:
             cpe_name: Name from CPE string (e.g., 'redislabs')
             target_name: Target name to match (e.g., 'redis')
             aliases_dict: Dictionary of canonical names to aliases
-            
+
         Returns:
             True if names match (including via aliases)
         """
         if not cpe_name or not target_name:
             return False
-        
+
         # Normalize both names
         cpe_canonical = self._normalize_name_with_aliases(cpe_name, aliases_dict)
         target_canonical = self._normalize_name_with_aliases(target_name, aliases_dict)
-        
+
         # Check exact match after normalization
         if cpe_canonical == target_canonical:
             return True
-        
-        # Check partial match (substring)
-        if target_canonical in cpe_canonical or cpe_canonical in target_canonical:
-            return True
-        
-        # Check if target is in CPE name's aliases
+
+        # Check word-boundary substring match (avoid "docker" matching inside "security_verify_access_docker")
+        # Only match if target appears as a standalone word in cpe_name
+        import re as _re
         cpe_lower = cpe_name.lower().replace('_', '-')
         target_lower = target_name.lower().replace('_', '-')
-        
-        if cpe_lower == target_lower or target_lower in cpe_lower or cpe_lower in target_lower:
+
+        if cpe_lower == target_lower:
             return True
-        
+
+        # Word-boundary check: target must not be embedded in a longer compound word
+        if _re.search(r'(?<![a-z0-9])' + _re.escape(target_lower) + r'(?![a-z0-9])', cpe_lower):
+            return True
+
         return False
     
     def _parse_configurations(self, configurations: List[Dict], target_vendor: str = None, target_product: str = None) -> tuple:
@@ -611,7 +635,7 @@ class NVDClient:
                             cpe_product = parts[4].lower().replace('_', '-')
                             cpe_version = parts[5]
                     
-                    # Filter by target vendor/product if specified (RELAXED LOGIC)
+                    # Filter by target vendor/product if specified (STRICT LOGIC)
                     if target_vendor_norm and target_product_norm:
                         # Use aliases for flexible matching
                         vendor_match = self._matches_with_aliases(
@@ -620,11 +644,10 @@ class NVDClient:
                         product_match = self._matches_with_aliases(
                             cpe_product, target_product_norm, self.PRODUCT_ALIASES
                         )
-                        
-                        # RELAXED: Only require product match OR vendor match
-                        # This reduces false negatives for packages with inconsistent CPE naming
-                        if not (vendor_match or product_match):
-                            # Neither vendor nor product matches - skip this CPE
+
+                        # STRICT: Require both vendor AND product to match
+                        # This prevents e.g. "ibm:security_verify_access_docker" matching "docker:docker"
+                        if not (vendor_match and product_match):
                             continue
                     
                     # 1. First check version range fields (preferred)
