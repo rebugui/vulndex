@@ -15,9 +15,65 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from cve_sources.retry_utils import retry_request
 
 
+# GitHub repo mappings for well-known independent software
+SOFTWARE_GITHUB_REPOS = {
+    'docker': 'moby/moby',
+    'kubernetes': 'kubernetes/kubernetes',
+    'containerd': 'containerd/containerd',
+    'runc': 'opencontainers/runc',
+    'nginx': 'nginx/nginx',
+    'apache': 'apache/httpd',
+    'httpd': 'apache/httpd',
+    'redis': 'redis/redis',
+    'postgresql': 'postgres/postgres',
+    'mysql': 'mysql/mysql-server',
+    'mongodb': 'mongodb/mongo',
+    'elasticsearch': 'elastic/elasticsearch',
+    'kibana': 'elastic/kibana',
+    'logstash': 'elastic/logstash',
+    'grafana': 'grafana/grafana',
+    'prometheus': 'prometheus/prometheus',
+    'jenkins': 'jenkinsci/jenkins',
+    'gitlab': 'gitlab-org/gitlab',
+    'gitea': 'go-gitea/gitea',
+    'traefik': 'traefik/traefik',
+    'haproxy': 'haproxy/haproxy',
+    'vault': 'hashicorp/vault',
+    'consul': 'hashicorp/consul',
+    'terraform': 'hashicorp/terraform',
+    'ansible': 'ansible/ansible',
+    'airflow': 'apache/airflow',
+    'kafka': 'apache/kafka',
+    'zookeeper': 'apache/zookeeper',
+    'tomcat': 'apache/tomcat',
+    'openssh': 'openssh/openssh-portable',
+    'openssl': 'openssl/openssl',
+    'curl': 'curl/curl',
+    'git': 'git/git',
+    'node': 'nodejs/node',
+    'python': 'python/cpython',
+    'php': 'php/php-src',
+    'ruby': 'ruby/ruby',
+    'go': 'golang/go',
+    'rust': 'rust-lang/rust',
+    'rabbitmq': 'rabbitmq/rabbitmq-server',
+    'memcached': 'memcached/memcached',
+    'influxdb': 'influxdata/influxdb',
+    'minio': 'minio/minio',
+    'keycloak': 'keycloak/keycloak',
+    'istio': 'istio/istio',
+    'envoy': 'envoyproxy/envoy',
+    'helm': 'helm/helm',
+    'argocd': 'argoproj/argo-cd',
+    'etcd': 'etcd-io/etcd',
+    'ceph': 'ceph/ceph',
+    'nats': 'nats-io/nats-server',
+}
+
+
 class LatestVersionFetcher:
     """Fetch latest version from various package registries"""
-    
+
     def __init__(self, quiet: bool = False, max_retries: int = 3):
         self.quiet = quiet
         self.max_retries = max_retries
@@ -197,6 +253,40 @@ class LatestVersionFetcher:
         
         return None
     
+    def fetch_software_latest_version(self, software_name: str) -> Optional[str]:
+        """Fetch latest version for well-known independent software via GitHub releases.
+
+        Args:
+            software_name: Software name (e.g., 'docker', 'nginx')
+
+        Returns:
+            Latest version string or None if not found
+        """
+        repo = SOFTWARE_GITHUB_REPOS.get(software_name.lower())
+        if not repo:
+            return None
+
+        url = f"https://api.github.com/repos/{repo}/releases/latest"
+
+        try:
+            response = retry_request(
+                lambda: self.session.get(url, timeout=10),
+                max_retries=self.max_retries
+            )
+
+            if response and response.status_code == 200:
+                data = response.json()
+                tag = data.get('tag_name', '')
+                # Strip common prefixes: v1.2.3, release-1.2.3, etc.
+                # Strip any non-numeric prefix (e.g., "v1.2", "release-1.2", "docker-v29.3")
+                tag = re.sub(r'^[^0-9]*', '', tag)
+                return tag if tag else None
+        except Exception as e:
+            if not self.quiet:
+                self._log(f"Failed to fetch latest version for {software_name}: {e}")
+
+        return None
+
     def _fetch_github_release(self, package_name: str) -> Optional[str]:
         """Fetch latest release from GitHub"""
         # For independent software, try GitHub releases
