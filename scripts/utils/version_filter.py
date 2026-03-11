@@ -155,30 +155,24 @@ def is_version_affected(cve: Dict, current_version: str, product_name: str = Non
             if is_version_in_range_enhanced(current_version, inferred_range):
                 return True
     
-    # 4. 버전 정보가 없으면 보수적으로 포함
-    # 하지만 CVE ID의 연도를 확인하여 최신 CVE만 포함
+    # 4. 버전 정보(affected_versions, fixed_version)가 모두 없는 경우
+    # CVE 연도를 기준으로 포함 여부 결정
     cve_id = cve.get('cve_id', '')
     if cve_id:
-        # CVE-YYYY-NNNNN 형식에서 연도 추출
         match = re.match(r'CVE-(\d{4})-', cve_id)
         if match:
             cve_year = int(match.group(1))
-            # 2020년 이전 CVE는 최신 버전에 영향을 미칠 가능성이 낮음
+            # 2020년 이전 CVE는 최신 버전에 영향 가능성 낮음 → 제외
             if cve_year < 2020:
                 return False
-        # 최신 CVE는 보수적으로 포함
+            # 2023년 이후 CVE는 NVD 데이터 미완성 가능성 있음 → 보수적으로 포함
+            # (OSV lag, NVD enrichment delay 대응)
+            if cve_year >= 2023:
+                return True
+        # 연도 파싱 실패 시 보수적으로 포함
         return True
 
-    # 5. CVE ID도 없고 버전 범위도 없고 fixed_version도 없으면
-    # 데이터 품질이 너무 낮아 신뢰할 수 없음 → 제외
-    fixed_version = cve.get('fixed_version')
-    if not fixed_version:
-        return False
-
-    # fixed_version만 있는 경우: 현재 버전이 fixed_version보다 낮으면 영향 있음
-    if comparator.compare(current_version, fixed_version) < 0:
-        return True
-
+    # 5. CVE ID도 없고 버전 범위도 없으면 데이터 품질이 낮아 신뢰 불가 → 제외
     return False
 
 

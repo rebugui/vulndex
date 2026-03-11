@@ -161,51 +161,89 @@ class NVDClient:
             # Pass vendor/product for filtering
             return self._parse_response(data, target_vendor=vendor, target_product=product)
         
-        # Fallback: Try virtualMatchString for broader search
-        # This matches CPEs that contain the pattern
-        params = {'virtualMatchString': f"cpe:2.3:a:{vendor_encoded}:{product_encoded}:"}
-        data = self._make_request(params)
-        
-        if data and data.get('vulnerabilities'):
-            # Pass vendor/product for filtering
-            return self._parse_response(data, target_vendor=vendor, target_product=product)
-        
+        # Fallback: Try virtualMatchString for broader search with full pagination
+        virtual_pattern = f"cpe:2.3:a:{vendor_encoded}:{product_encoded}:"
+        all_cves = []
+        seen_ids = set()
+        start_index = 0
+        page_size = 2000
+
+        while True:
+            params = {
+                'virtualMatchString': virtual_pattern,
+                'resultsPerPage': page_size,
+                'startIndex': start_index,
+            }
+            data = self._make_request(params)
+            if not data:
+                break
+            total_results = data.get('totalResults', 0)
+            page_cves = self._parse_response(data, target_vendor=vendor, target_product=product)
+            for cve in page_cves:
+                cve_id = cve.get('cve_id')
+                if cve_id and cve_id not in seen_ids:
+                    seen_ids.add(cve_id)
+                    all_cves.append(cve)
+            start_index += page_size
+            if start_index >= total_results:
+                break
+
+        if all_cves:
+            return all_cves
+
         # Final fallback: Keyword search (still filter by vendor/product)
         cves = self.search_by_keyword(f"{vendor} {product}")
-        
+
         # Apply vendor/product filtering to keyword search results
         if cves:
             filtered_cves = []
             for cve in cves:
-                # Re-parse with vendor/product filtering
-                # (This is a simplified filter - keyword search results already have affected_versions)
                 if cve.get('affected_versions'):
                     filtered_cves.append(cve)
             return filtered_cves
-        
+
         return []
     
-    def search_by_keyword(self, keyword: str, results_per_page: int = 100) -> List[Dict]:
+    def search_by_keyword(self, keyword: str, results_per_page: int = 2000) -> List[Dict]:
         """
-        Search CVEs by keyword
-        
+        Search CVEs by keyword with full pagination support.
+
         Args:
             keyword: Search keyword (e.g., package name)
-            results_per_page: Number of results per page
-            
+            results_per_page: Page size (NVD max is 2000)
+
         Returns:
-            List of CVE dictionaries
+            List of CVE dictionaries (all pages)
         """
-        params = {
-            'keywordSearch': keyword,
-            'resultsPerPage': results_per_page
-        }
-        data = self._make_request(params)
-        
-        if not data:
-            return []
-        
-        return self._parse_response(data)
+        all_cves = []
+        seen_ids = set()
+        start_index = 0
+
+        while True:
+            params = {
+                'keywordSearch': keyword,
+                'resultsPerPage': results_per_page,
+                'startIndex': start_index,
+            }
+            data = self._make_request(params)
+
+            if not data:
+                break
+
+            total_results = data.get('totalResults', 0)
+            page_cves = self._parse_response(data)
+
+            for cve in page_cves:
+                cve_id = cve.get('cve_id')
+                if cve_id and cve_id not in seen_ids:
+                    seen_ids.add(cve_id)
+                    all_cves.append(cve)
+
+            start_index += results_per_page
+            if start_index >= total_results:
+                break
+
+        return all_cves
     
     def search_cves(self, package_name: str, version: Optional[str] = None) -> List[Dict]:
         """
@@ -765,9 +803,63 @@ class NVDClient:
             if cve_id and cve_id not in seen:
                 seen.add(cve_id)
                 unique_cves.append(cve)
-        
+
         return unique_cves
-    
+
+    def search_nexus(self, version: str) -> List[Dict]:
+        """
+        Nexus Repository Manager 특화 쿼리
+
+        Sonatype Nexus는 NVD에 두 가지 CPE로 등록됨:
+        - sonatype:nexus             (2.x 계열)
+        - sonatype:nexus_repository_manager  (2.x + 3.x 공통)
+
+        Args:
+            version: Nexus 버전 (예: "2.15.2-03")
+
+        Returns:
+            List of CVE dictionaries
+        """
+        all_cves = []
+
+        # 버전에서 숫자 부분만 추출 (예: "2.15.2-03" → "2.15.2")
+        version_clean = re.sub(r'[-_].*$', '', version)
+
+        nexus_cpes = [
+            f'cpe:2.3:a:sonatype:nexus:{version_clean}:*:*:*:*:*:*:*',
+            f'cpe:2.3:a:sonatype:nexus_repository_manager:{version_clean}:*:*:*:*:*:*:*',
+        ]
+
+        for cpe in nexus_cpes:
+            try:
+                cves = self.search_by_cpe(cpe)
+                all_cves.extend(cves)
+            except Exception:
+                continue
+
+        # virtualMatchString fallback — 두 CPE 패턴 모두 시도
+        for vms_product in ('nexus', 'nexus_repository_manager'):
+            try:
+                params = {'virtualMatchString': f'cpe:2.3:a:sonatype:{vms_product}:'}
+                data = self._make_request(params)
+                if data and data.get('vulnerabilities'):
+                    all_cves.extend(self._parse_response(
+                        data, target_vendor='sonatype', target_product=vms_product
+                    ))
+            except Exception:
+                continue
+
+        # 중복 제거
+        seen_n: set = set()
+        unique_cves = []
+        for cve in all_cves:
+            cve_id = cve.get('cve_id')
+            if cve_id and cve_id not in seen_n:
+                seen_n.add(cve_id)
+                unique_cves.append(cve)
+
+        return unique_cves
+
     def search_mysql(self, version: str) -> List[Dict]:
         """
         MySQL 특화 쿼리 - Oracle CPU (Critical Patch Update) 고려
