@@ -687,6 +687,14 @@ INDEPENDENT_SOFTWARE = {
         'aliases': ['apache-airflow'],
         'description': 'Apache Airflow Workflow Orchestration'
     },
+    'openmetadata': {
+        'vendor': 'open_metadata',
+        'product': 'openmetadata',
+        'cpe_prefix': 'cpe:2.3:a:open_metadata:openmetadata',
+        'type': 'data_catalog',
+        'aliases': ['open-metadata', 'open_metadata'],
+        'description': 'OpenMetadata Data Catalog'
+    },
     
     # ============================================
     # Virtualization
