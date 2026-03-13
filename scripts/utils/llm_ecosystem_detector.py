@@ -41,8 +41,25 @@ class LLMEcosystemDetector:
         except ImportError:
             pass
         
-        self.api_key = api_key or os.getenv('INTELLIGENCE_LLM_API_KEY') or os.getenv('GLM_API_KEY')
-        self.base_url = os.getenv('INTELLIGENCE_LLM_BASE_URL', 'https://api.z.ai/api/coding/paas/v4/')
+        # Try multiple API key names (Phase 2 fix)
+        self.api_key = (
+            api_key or
+            os.getenv('GLM_API_KEY') or
+            os.getenv('INTELLIGENCE_GLM_API_KEY') or
+            os.getenv('INTELLIGENCE_LLM_API_KEY')
+        )
+        
+        # Try multiple base URLs
+        self.base_url = (
+            os.getenv('GLM_BASE_URL') or
+            os.getenv('INTELLIGENCE_LLM_BASE_URL') or
+            'https://api.z.ai/api/coding/paas/v4/'
+        )
+        
+        # Ensure base_url ends with /
+        if not self.base_url.endswith('/'):
+            self.base_url += '/'
+        
         self.quiet = quiet
         
         # 캐시 로드
@@ -114,12 +131,17 @@ class LLMEcosystemDetector:
                 "model": "glm-5",
                 "messages": [
                     {
+                        "role": "system",
+                        "content": "You are a package ecosystem classifier. Output ONLY the ecosystem name (one word)."
+                    },
+                    {
                         "role": "user",
                         "content": prompt
                     }
                 ],
-                "temperature": 0.1,  # 낮은 온도로 일관성 확보
-                "max_tokens": 50
+                "temperature": 0.1,
+                "max_tokens": 20,
+                "top_p": 0.9
             }
             
             response = requests.post(
@@ -134,18 +156,27 @@ class LLMEcosystemDetector:
             
             if response.status_code == 200:
                 result = response.json()
-                content = result['choices'][0]['message']['content'].strip()
                 
-                if not self.quiet:
-                    print(f"[DEBUG] LLM Response: {content}")
-                
-                # 응답 파싱
-                ecosystem = self._parse_response(content)
-                
-                if not self.quiet:
-                    print(f"[LLM] {package_name} → {ecosystem}")
-                
-                return ecosystem
+                # Extract content safely
+                choices = result.get('choices', [])
+                if choices and len(choices) > 0:
+                    message = choices[0].get('message', {})
+                    content = message.get('content', '').strip()
+                    
+                    if not self.quiet:
+                        print(f"[DEBUG] LLM Response: {content}")
+                    
+                    # 응답 파싱
+                    ecosystem = self._parse_response(content)
+                    
+                    if not self.quiet:
+                        print(f"[LLM] {package_name} → {ecosystem}")
+                    
+                    return ecosystem
+                else:
+                    if not self.quiet:
+                        print(f"[WARNING] Empty response from LLM")
+                    return None
             else:
                 if not self.quiet:
                     print(f"[ERROR] GLM API 호출 실패: {response.status_code}")
@@ -159,40 +190,14 @@ class LLMEcosystemDetector:
     
     def _build_prompt(self, package_name: str, description: str = None) -> str:
         """프롬프트 생성"""
-        prompt = f"""Analyze the following package and determine its ecosystem.
+        # Simpler, more direct prompt for GLM-5
+        prompt = f"""Classify this package into one ecosystem.
 
-Package name: {package_name}
-"""
+Package: {package_name}
 
-        if description:
-            prompt += f"Description: {description}\n"
-        
-        prompt += f"""
-Choose one ecosystem from this list:
-- npm (Node.js packages)
-- PyPI (Python packages)
-- Maven (Java packages)
-- Go (Golang packages)
-- crates.io (Rust packages)
-- RubyGems (Ruby gems)
-- Packagist (PHP packages)
-- NuGet (.NET packages)
-- Linux (Linux packages)
-- software (General software)
+Choices: npm, PyPI, Maven, Go, crates.io, RubyGems, Packagist, NuGet
 
-Instructions:
-1. Analyze the package name pattern
-2. Identify the programming language or ecosystem
-3. Output ONLY the ecosystem name (one word)
-
-Examples:
-- "express" → npm
-- "django" → PyPI
-- "spring-boot" → Maven
-- "tokio" → crates.io
-- "rails" → RubyGems
-
-Ecosystem:"""
+Answer with just the ecosystem name (one word)."""
         
         return prompt
     
