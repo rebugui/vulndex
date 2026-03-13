@@ -174,11 +174,12 @@ def test_accuracy(scanner: CVEScanner, packages: list) -> dict:
     
     print(f"\n🧪 CVE 스캐너 정확도 테스트 시작")
     print(f"   총 {len(packages)}개 패키지")
-    print("=" * 70)
+    print("=" * 70, flush=True)
     
     for i, (package, version, expected_ecosystem) in enumerate(packages, 1):
-        if i % 100 == 0:
-            print(f"   진행: {i}/{len(packages)} ({i/len(packages)*100:.1f}%)")
+        # 10개마다 진행 상황 출력
+        if i % 10 == 0 or i == 1:
+            print(f"   진행: {i}/{len(packages)} ({i/len(packages)*100:.1f}%)", flush=True)
         
         try:
             # 1. 생태계 감지 테스트
