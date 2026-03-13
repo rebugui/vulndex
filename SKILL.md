@@ -1,5 +1,6 @@
 ---
 name: open-cve-scanner
+version: 1.1.0
 description: >
   오픈소스 취약점 분석 스킬. 사용자가 오픈소스 패키지 이름과 사용 중인 버전을 입력하면,
   NVD(NIST), OSV.dev(Google), GitHub Advisory 3개 데이터 소스에서 CVE 취약점을 조회하여
