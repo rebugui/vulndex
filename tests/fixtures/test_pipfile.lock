@@ -1,0 +1,1 @@
+{"default": {"django": {"version": "==3.2.0"}}, "develop": {"pytest": {"version": "==7.0.0"}}}

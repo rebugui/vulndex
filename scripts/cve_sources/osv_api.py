@@ -81,6 +81,8 @@ class OSVClient:
         self.quiet = quiet
         self.max_retries = max_retries
         self.session = requests.Session()
+        adapter = requests.adapters.HTTPAdapter(pool_connections=10, pool_maxsize=10)
+        self.session.mount('https://', adapter)
         self.session.headers.update({
             'User-Agent': 'CVE-Scanner/1.0',
             'Content-Type': 'application/json'
@@ -193,7 +195,7 @@ class OSVClient:
 
         try:
             v = pkg_version.parse(version)
-        except:
+        except Exception:
             # If we can't parse the version, assume it might be affected
             # to avoid false negatives
             return True
@@ -514,7 +516,7 @@ class OSVClient:
                     intro_ver = pkg_version.parse(event['introduced'])
                     if version >= intro_ver:
                         in_range = True
-                except:
+                except Exception:
                     pass
             elif 'fixed' in event:
                 # 버전 < fixed
@@ -522,7 +524,7 @@ class OSVClient:
                     fixed_ver = pkg_version.parse(event['fixed'])
                     if version >= fixed_ver:
                         in_range = False
-                except:
+                except Exception:
                     pass
             elif 'last_affected' in event:
                 # 버전 <= last_affected
@@ -530,7 +532,7 @@ class OSVClient:
                     last_ver = pkg_version.parse(event['last_affected'])
                     if version > last_ver:
                         in_range = False
-                except:
+                except Exception:
                     pass
         
         return in_range

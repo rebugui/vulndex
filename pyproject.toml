@@ -1,0 +1,66 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.backends._legacy:_Backend"
+
+[project]
+name = "open-cve-scanner"
+version = "1.1.0"
+description = "Open-source vulnerability scanner that queries NVD, OSV.dev, and GitHub Advisory"
+readme = "README.md"
+license = {text = "MIT"}
+requires-python = ">=3.9"
+dependencies = [
+    "requests>=2.28.0",
+    "semver>=3.0.0",
+    "openpyxl>=3.1.0",
+    "packaging>=23.0",
+    "toml>=0.10.2",
+    "python-dateutil>=2.8.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.0.0",
+    "pytest-mock>=3.10.0",
+    "pytest-cov>=4.0.0",
+    "ruff>=0.4.0",
+    "pre-commit>=3.6.0",
+]
+
+[project.scripts]
+cve-scanner = "scripts.cve-scanner:main"
+
+[tool.setuptools.packages.find]
+include = ["scripts*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]
+
+[tool.ruff]
+target-version = "py39"
+line-length = 120
+
+[tool.ruff.lint]
+select = [
+    "E",    # pycodestyle errors
+    "W",    # pycodestyle warnings
+    "F",    # pyflakes
+    "I",    # isort
+    "UP",   # pyupgrade
+    "B",    # flake8-bugbear
+    "SIM",  # flake8-simplify
+    "RUF",  # ruff-specific rules
+]
+ignore = [
+    "E501",  # line too long (handled by formatter)
+    "B905",  # zip without strict (requires 3.10+)
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["scripts", "tests"]
+
+[tool.ruff.format]
+quote-style = "single"

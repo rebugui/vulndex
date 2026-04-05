@@ -105,7 +105,7 @@ def run_batch(packages, batch_num, total_batches):
                 capture_output=True,
                 text=True,
                 timeout=45,
-                cwd="/Users/rebugui/.openclaw/workspace/skills/cve-scanner"
+                cwd=str(Path(__file__).parent)
             )
             elapsed = time.time() - start
 
@@ -229,7 +229,7 @@ def main():
         "results": all_results
     }
 
-    output_file = Path("/Users/rebugui/.openclaw/workspace/skills/cve-scanner/test_results_50.json")
+    output_file = Path(__file__).parent / "test_results_50.json"
     with open(output_file, "w") as f:
         json.dump(output, f, indent=2)
 

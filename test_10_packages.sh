@@ -2,7 +2,7 @@
 
 # CVE Scanner - 10개 인기 오픈소스 테스트
 
-cd ~/.openclaw/workspace/skills/cve-scanner
+cd "$(dirname "$0")"
 
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 echo "CVE SCANNER - 10 POPULAR OPENSOURCE PACKAGES"

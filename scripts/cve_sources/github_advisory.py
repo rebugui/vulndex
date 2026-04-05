@@ -64,7 +64,9 @@ class GitHubAdvisoryClient:
         self.quiet = quiet
         self.max_retries = max_retries
         self.session = requests.Session()
-        
+        adapter = requests.adapters.HTTPAdapter(pool_connections=10, pool_maxsize=10)
+        self.session.mount('https://', adapter)
+
         headers = {
             'User-Agent': 'CVE-Scanner/1.0',
             'Accept': 'application/vnd.github.v3+json'

@@ -1550,7 +1550,7 @@ def detect_ecosystem_by_pattern(package_name: str) -> str:
             try:
                 if pattern_func(package_name):
                     return ecosystem
-            except:
+            except Exception:
                 continue
     return None
 

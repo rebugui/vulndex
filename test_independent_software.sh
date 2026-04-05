@@ -39,47 +39,47 @@ test_case() {
 echo "Test 1: Docker (Independent Software)"
 echo "--------------------------------------"
 test_case "Docker CVE scan" \
-    "cd /Users/rebugui/.openclaw/workspace/skills/cve-scanner && python3 scripts/cve-scanner.py 'docker' '28.1.1' --quiet" \
+    "cd "$(dirname "$0")" &&python3 scripts/cve-scanner.py 'docker' '28.1.1' --quiet" \
     "생태계 | software"
 
 echo "Test 2: Nginx (Independent Software)"
 echo "--------------------------------------"
 test_case "Nginx CVE scan" \
-    "cd /Users/rebugui/.openclaw/workspace/skills/cve-scanner && python3 scripts/cve-scanner.py 'nginx' '1.18.0' --quiet" \
+    "cd "$(dirname "$0")" &&python3 scripts/cve-scanner.py 'nginx' '1.18.0' --quiet" \
     "생태계 | software"
 
 echo "Test 3: Kubernetes (Independent Software)"
 echo "------------------------------------------"
 test_case "Kubernetes CVE scan" \
-    "cd /Users/rebugui/.openclaw/workspace/skills/cve-scanner && python3 scripts/cve-scanner.py 'kubernetes' '1.20.0' --quiet" \
+    "cd "$(dirname "$0")" &&python3 scripts/cve-scanner.py 'kubernetes' '1.20.0' --quiet" \
     "생태계 | software"
 
 echo "Test 4: MySQL (Independent Software)"
 echo "-------------------------------------"
 test_case "MySQL CVE scan" \
-    "cd /Users/rebugui/.openclaw/workspace/skills/cve-scanner && python3 scripts/cve-scanner.py 'mysql' '8.0.20' --quiet" \
+    "cd "$(dirname "$0")" &&python3 scripts/cve-scanner.py 'mysql' '8.0.20' --quiet" \
     "생태계 | software"
 
 echo "Test 5: lodash (Regular Package - npm)"
 echo "---------------------------------------"
 test_case "lodash CVE scan" \
-    "cd /Users/rebugui/.openclaw/workspace/skills/cve-scanner && python3 scripts/cve-scanner.py 'lodash' '4.17.15' --quiet" \
+    "cd "$(dirname "$0")" &&python3 scripts/cve-scanner.py 'lodash' '4.17.15' --quiet" \
     "생태계 | npm"
 
 echo "Test 6: Software Database"
 echo "--------------------------"
 test_case "Software database stats" \
-    "cd /Users/rebugui/.openclaw/workspace/skills/cve-scanner && python3 scripts/utils/software_database.py" \
+    "cd "$(dirname "$0")" &&python3 scripts/utils/software_database.py" \
     "Total Software Entries: 91"
 
 echo "Test 7: Software Detection Function"
 echo "------------------------------------"
 test_case "Is Docker independent software?" \
-    "cd /Users/rebugui/.openclaw/workspace/skills/cve-scanner && python3 -c 'from scripts.utils.software_database import is_independent_software; print(is_independent_software(\"docker\"))'" \
+    "cd "$(dirname "$0")" &&python3 -c 'from scripts.utils.software_database import is_independent_software; print(is_independent_software(\"docker\"))'" \
     "True"
 
 test_case "Is lodash independent software?" \
-    "cd /Users/rebugui/.openclaw/workspace/skills/cve-scanner && python3 -c 'from scripts.utils.software_database import is_independent_software; print(is_independent_software(\"lodash\"))'" \
+    "cd "$(dirname "$0")" &&python3 -c 'from scripts.utils.software_database import is_independent_software; print(is_independent_software(\"lodash\"))'" \
     "False"
 
 echo "=========================================="

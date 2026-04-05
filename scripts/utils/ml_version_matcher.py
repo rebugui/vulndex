@@ -178,7 +178,7 @@ class MLVersionMatcher:
             # Extract numeric parts
             parts = re.findall(r'\d+', version)
             return tuple(int(p) for p in parts)
-        except:
+        except Exception:
             return (0,)
     
     def is_available(self) -> bool:

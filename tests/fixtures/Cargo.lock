@@ -1,0 +1,7 @@
+[[package]]
+name = "serde"
+version = "1.0.160"
+
+[[package]]
+name = "tokio"
+version = "1.28.0"

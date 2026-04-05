@@ -65,6 +65,8 @@ class NVDClient:
         self.quiet = quiet
         self.max_retries = max_retries
         self.session = requests.Session()
+        adapter = requests.adapters.HTTPAdapter(pool_connections=10, pool_maxsize=10)
+        self.session.mount('https://', adapter)
         
         # Set headers
         headers = {'User-Agent': 'CVE-Scanner/1.0'}

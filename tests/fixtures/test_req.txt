@@ -1,0 +1,6 @@
+django==3.2.0
+requests>=2.28.0
+flask~=2.0
+# comment
+
+-r other.txt

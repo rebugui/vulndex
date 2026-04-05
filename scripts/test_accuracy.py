@@ -199,7 +199,7 @@ def test_accuracy(scanner: CVEScanner, packages: list) -> dict:
                 version_info = parser.parse(version)
                 if version_info and version_info.format_type.value != 'unknown':
                     results['version_parsed'] += 1
-            except:
+            except Exception:
                 pass
             
             # 4. 신뢰도 계산 테스트
@@ -210,7 +210,7 @@ def test_accuracy(scanner: CVEScanner, packages: list) -> dict:
                         confidence = ConfidenceVisualizer.calculate_cve_confidence(cve)
                         results['confidence_calculated'] += 1
                         break
-                except:
+                except Exception:
                     pass
             
         except Exception as e:

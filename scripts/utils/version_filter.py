@@ -200,7 +200,7 @@ def is_version_in_range_enhanced(version: str, range_str: str) -> bool:
     
     try:
         v = pkg_version.parse(version)
-    except:
+    except Exception:
         return False
     
     # 여러 범위가 OR로 연결된 경우 (예: ">=1.0.0,<2.0.0 | >=3.0.0,<4.0.0")
@@ -252,7 +252,7 @@ def is_version_in_single_range(version, range_str: str) -> bool:
                 min_ver = pkg_version.parse(parts[0].strip())
                 max_ver = pkg_version.parse(parts[1].strip())
                 return min_ver <= version <= max_ver
-            except:
+            except Exception:
                 pass
     
     # 2. Comma-separated conditions: ">=2.0.0,<2.10.0"
@@ -287,7 +287,7 @@ def is_version_in_single_range(version, range_str: str) -> bool:
                 if not (version >= target):
                     all_conditions_met = False
                     break
-            except:
+            except Exception:
                 pass
         elif condition.startswith('<='):
             try:
@@ -295,7 +295,7 @@ def is_version_in_single_range(version, range_str: str) -> bool:
                 if not (version <= target):
                     all_conditions_met = False
                     break
-            except:
+            except Exception:
                 pass
         elif condition.startswith('<'):
             try:
@@ -303,7 +303,7 @@ def is_version_in_single_range(version, range_str: str) -> bool:
                 if not (version < target):
                     all_conditions_met = False
                     break
-            except:
+            except Exception:
                 pass
         elif condition.startswith('>'):
             try:
@@ -311,7 +311,7 @@ def is_version_in_single_range(version, range_str: str) -> bool:
                 if not (version > target):
                     all_conditions_met = False
                     break
-            except:
+            except Exception:
                 pass
         elif condition.startswith('='):
             # Exact version match (e.g. "=5.2.4" inferred from "confirmed for 5.2.4")
@@ -320,7 +320,7 @@ def is_version_in_single_range(version, range_str: str) -> bool:
                 if version != target:
                     all_conditions_met = False
                     break
-            except:
+            except Exception:
                 pass
 
     return all_conditions_met
