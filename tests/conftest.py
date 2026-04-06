@@ -10,9 +10,11 @@ SCRIPTS_DIR = os.path.join(PROJECT_ROOT, 'scripts')
 UTILS_DIR = os.path.join(SCRIPTS_DIR, 'utils')
 SOURCES_DIR = os.path.join(SCRIPTS_DIR, 'cve_sources')
 
-for d in (SCRIPTS_DIR, UTILS_DIR, SOURCES_DIR):
-    if d not in sys.path:
-        sys.path.insert(0, d)
+# Only add scripts/ to path — cve_sources is a proper package with __init__.py
+if SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, SCRIPTS_DIR)
+if UTILS_DIR not in sys.path:
+    sys.path.insert(0, UTILS_DIR)
 
 FIXTURES_DIR = os.path.join(os.path.dirname(__file__), 'fixtures')
 

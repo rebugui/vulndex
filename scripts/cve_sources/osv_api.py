@@ -321,14 +321,12 @@ class OSVClient:
 
         # Fallback: use severity string from database_specific when CVSS vector is missing/unparseable
         if cvss_score is None:
-            db_severity = (
-                vuln.get('database_specific', {}).get('severity', '') or
-                vuln.get('severity', [{}])[0].get('type', '') if vuln.get('severity') else ''
-            )
-            _severity_map = {
-                'CRITICAL': 9.5, 'HIGH': 7.5, 'MODERATE': 5.5, 'MEDIUM': 5.5, 'LOW': 2.0
-            }
-            cvss_score = _severity_map.get(db_severity.upper())
+            db_sev = vuln.get('database_specific', {}).get('severity', '')
+            if db_sev:
+                _severity_map = {
+                    'CRITICAL': 9.5, 'HIGH': 7.5, 'MODERATE': 5.5, 'MEDIUM': 5.5, 'LOW': 2.0
+                }
+                cvss_score = _severity_map.get(db_sev.upper())
 
         # Get description
         summary = vuln.get('summary', '')

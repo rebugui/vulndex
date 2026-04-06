@@ -622,7 +622,8 @@ class NVDClient:
             return True
 
         # Word-boundary check: target must not be embedded in a longer compound word
-        if _re.search(r'(?<![a-z0-9])' + _re.escape(target_lower) + r'(?![a-z0-9])', cpe_lower):
+        # CPE uses : / - _ as separators — treat them all as boundaries
+        if _re.search(r'(?<![a-z0-9_\-])' + _re.escape(target_lower) + r'(?![a-z0-9_\-])', cpe_lower):
             return True
 
         return False

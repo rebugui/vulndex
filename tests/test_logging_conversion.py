@@ -9,7 +9,7 @@ from unittest.mock import patch, MagicMock, call
 import pytest
 import requests
 
-from retry_utils import retry_request
+from cve_sources.retry_utils import retry_request
 
 
 class TestRetryRequestLogging:
@@ -64,7 +64,7 @@ class TestRetryUtilsLogger:
 
     def test_module_has_logger(self):
         """retry_utils should define a module-level logger."""
-        import retry_utils
-        assert hasattr(retry_utils, 'logger')
-        assert isinstance(retry_utils.logger, logging.Logger)
-        assert retry_utils.logger.name == 'retry_utils'
+        import cve_sources.retry_utils
+        assert hasattr(cve_sources.retry_utils, 'logger')
+        assert isinstance(cve_sources.retry_utils.logger, logging.Logger)
+        assert cve_sources.retry_utils.logger.name.endswith('retry_utils')

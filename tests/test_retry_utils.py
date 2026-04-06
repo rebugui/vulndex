@@ -5,7 +5,7 @@ from unittest.mock import patch, MagicMock
 import pytest
 import requests
 
-from retry_utils import RetryConfig, retry_with_backoff, retry_request, APIError
+from cve_sources.retry_utils import RetryConfig, retry_with_backoff, retry_request, APIError
 
 
 class TestRetryConfig:
@@ -27,7 +27,7 @@ class TestRetryConfig:
 
 class TestRetryWithBackoff:
 
-    @patch('retry_utils.time.sleep')
+    @patch('cve_sources.retry_utils.time.sleep')
     def test_success_first_try(self, mock_sleep):
         """Function succeeds on first attempt - no retries."""
         @retry_with_backoff()
@@ -37,7 +37,7 @@ class TestRetryWithBackoff:
         assert succeed() == "ok"
         mock_sleep.assert_not_called()
 
-    @patch('retry_utils.time.sleep')
+    @patch('cve_sources.retry_utils.time.sleep')
     def test_success_after_retry(self, mock_sleep):
         """Function fails once then succeeds."""
         call_count = 0
@@ -55,7 +55,7 @@ class TestRetryWithBackoff:
         assert call_count == 2
         assert mock_sleep.call_count == 1
 
-    @patch('retry_utils.time.sleep')
+    @patch('cve_sources.retry_utils.time.sleep')
     def test_all_retries_exhausted(self, mock_sleep):
         """All retries fail - raises the last exception."""
         @retry_with_backoff(RetryConfig(max_retries=2, base_delay=0.01))
@@ -66,7 +66,7 @@ class TestRetryWithBackoff:
             always_fail()
         assert mock_sleep.call_count == 2  # 2 retries
 
-    @patch('retry_utils.time.sleep')
+    @patch('cve_sources.retry_utils.time.sleep')
     def test_non_retryable_exception_not_retried(self, mock_sleep):
         """Non-retryable exceptions propagate immediately."""
         @retry_with_backoff()
@@ -77,7 +77,7 @@ class TestRetryWithBackoff:
             raise_value_error()
         mock_sleep.assert_not_called()
 
-    @patch('retry_utils.time.sleep')
+    @patch('cve_sources.retry_utils.time.sleep')
     def test_exponential_backoff_timing(self, mock_sleep):
         """Verify exponential backoff delay calculation."""
         delays = []
@@ -101,7 +101,7 @@ class TestRetryWithBackoff:
         assert delays[1] == 2.0
         assert delays[2] == 4.0
 
-    @patch('retry_utils.time.sleep')
+    @patch('cve_sources.retry_utils.time.sleep')
     def test_max_delay_cap(self, mock_sleep):
         """Delay should not exceed max_delay."""
         delays = []
@@ -119,7 +119,7 @@ class TestRetryWithBackoff:
         for delay in delays:
             assert delay <= 3.0
 
-    @patch('retry_utils.time.sleep')
+    @patch('cve_sources.retry_utils.time.sleep')
     def test_quiet_mode(self, mock_sleep):
         """Quiet mode suppresses logging but still retries."""
         call_count = 0
@@ -149,14 +149,14 @@ class TestRetryWithBackoff:
 
 class TestRetryRequest:
 
-    @patch('retry_utils.time.sleep')
+    @patch('cve_sources.retry_utils.time.sleep')
     def test_success_immediately(self, mock_sleep):
         """Request succeeds on first call."""
         result = retry_request(lambda: 42, max_retries=3)
         assert result == 42
         mock_sleep.assert_not_called()
 
-    @patch('retry_utils.time.sleep')
+    @patch('cve_sources.retry_utils.time.sleep')
     def test_success_after_failure(self, mock_sleep):
         """Request fails once, then succeeds."""
         call_count = 0
@@ -172,7 +172,7 @@ class TestRetryRequest:
         assert result == "data"
         assert call_count == 2
 
-    @patch('retry_utils.time.sleep')
+    @patch('cve_sources.retry_utils.time.sleep')
     def test_returns_none_on_exhaustion(self, mock_sleep):
         """Returns None when all retries fail."""
         def always_fail():
@@ -182,7 +182,7 @@ class TestRetryRequest:
         assert result is None
         assert mock_sleep.call_count == 2
 
-    @patch('retry_utils.time.sleep')
+    @patch('cve_sources.retry_utils.time.sleep')
     def test_non_request_exception_propagates(self, mock_sleep):
         """Non-RequestException propagates immediately (not caught)."""
         def raise_other():
