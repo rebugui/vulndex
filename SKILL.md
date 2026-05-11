@@ -45,7 +45,7 @@ cve-scanner --file pom.xml --severity CRITICAL,HIGH
 | 옵션 | 설명 | 기본값 |
 |------|------|--------|
 | `--severity` | 심각도 필터 (CRITICAL,HIGH,MEDIUM,LOW) | 전체 |
-| `--output` | 출력 형식 (markdown, excel, json, csv) | markdown |
+| `--output` | 출력 형식 (markdown, excel, json, csv, sarif) | markdown |
 | `--ecosystem` | 생태계 지정 (npm, pypi, maven, golang 등) | 자동 감지 |
 | `--file` | 의존성 파일 경로 | - |
 | `--quiet`, `-q` | 경고 메시지 억제 (JSON 출력 시 권장) | - |
@@ -53,6 +53,15 @@ cve-scanner --file pom.xml --severity CRITICAL,HIGH
 | `--max-retries` | API 호출 재시도 횟수 | 3 |
 | `--nvd-key` | NVD API 키 (Rate Limit 증가) | - |
 | `--github-token` | GitHub 토큰 (Rate Limit 증가) | - |
+| `--fail-on` | 지정 심각도 이상 발견 시 종료 코드 2 반환 | - |
+| `--ignore-file` | 취약점 ID 억제 파일 | - |
+
+### CI/CD 예시
+
+```bash
+cve-scanner --file package.json --output sarif > cve-results.sarif
+cve-scanner --file package.json --ignore-file .cveignore --fail-on HIGH
+```
 
 ## 지원 파일 형식
 
@@ -100,6 +109,11 @@ export NVD_API_KEY="your-api-key"
 
 # GitHub Token (Rate Limit 증가)
 export GITHUB_TOKEN="your-token"
+
+# LLM 생태계 감지 fallback (선택)
+export CVE_SCANNER_LLM_API_KEY="your-llm-api-key"
+export CVE_SCANNER_LLM_BASE_URL="https://api.example.com/v1/"
+export CVE_SCANNER_LLM_MODEL="glm-5"
 ```
 
 ## 요구사항

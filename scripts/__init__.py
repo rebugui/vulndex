@@ -1,0 +1,1 @@
+"""Open CVE Scanner package."""

@@ -129,10 +129,32 @@ Report saved to: cve-scanner-report-20260309-170500.xlsx
 | `--file`, `-f` | 의존성 파일 경로 | - |
 | `--ecosystem`, `-e` | 생태계 지정 (npm, PyPI, Maven 등) | 자동 감지 |
 | `--severity`, `-s` | 심각도 필터 (CRITICAL,HIGH,MEDIUM,LOW) | 전체 |
-| `--output`, `-o` | 출력 형식 (markdown, excel, json, csv) | markdown |
+| `--output`, `-o` | 출력 형식 (markdown, excel, json, csv, sarif) | markdown |
 | `--no-cache` | 캐시 사용 안 함 | 캐시 사용 |
 | `--nvd-key` | NVD API 키 | - |
 | `--github-token` | GitHub 토큰 | - |
+| `--fail-on` | 지정 심각도 이상 발견 시 종료 코드 2 반환 (LOW,MEDIUM,HIGH,CRITICAL) | - |
+| `--ignore-file` | CVE/GHSA/OSV ID 또는 `package:ID` 형식의 억제 파일 | - |
+
+### CI/CD 정책 모드
+
+```bash
+# GitHub code scanning 등 SARIF 소비 도구용 출력
+./cve-scanner --file package.json --output sarif > cve-results.sarif
+
+# HIGH 이상 취약점이 남아 있으면 빌드 실패(exit 2)
+./cve-scanner --file package.json --fail-on HIGH
+
+# 오탐/예외 항목 억제
+cat > .cveignore <<'EOF'
+# 전역 억제
+CVE-2020-8203
+
+# 특정 패키지에서만 억제
+lodash:GHSA-29mw-wpgm-hmr9
+EOF
+./cve-scanner --file package.json --ignore-file .cveignore --fail-on HIGH
+```
 
 ## 🔑 API 키 설정 (선택)
 
@@ -161,6 +183,17 @@ export GITHUB_TOKEN="your-github-token"
 ```
 
 GitHub 토큰 생성: https://github.com/settings/tokens
+
+### LLM 생태계 감지 설정 (선택)
+
+패키지 DB/패턴/레지스트리 조회로 생태계를 찾지 못한 경우에만 LLM fallback을 사용합니다.
+
+```bash
+export CVE_SCANNER_LLM_API_KEY="your-llm-api-key"
+export CVE_SCANNER_LLM_BASE_URL="https://api.example.com/v1/"
+export CVE_SCANNER_LLM_MODEL="glm-5"
+export CVE_SCANNER_LLM_CACHE_FILE="$HOME/.cache/open-cve-scanner/ecosystem_cache.json"
+```
 
 ## 🏗️ 아키텍처
 

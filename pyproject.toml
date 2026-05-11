@@ -28,7 +28,7 @@ dev = [
 ]
 
 [project.scripts]
-cve-scanner = "scripts.cve-scanner:main"
+cve-scanner = "scripts.cve_scanner:main"
 
 [tool.setuptools.packages.find]
 include = ["scripts*"]

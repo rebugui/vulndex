@@ -100,3 +100,22 @@ class TestCsvReport:
         lines = csv_str.strip().split('\n')
         # Header only
         assert len(lines) == 1
+
+
+class TestSarifReport:
+
+    def setup_method(self):
+        self.gen = ReportGenerator()
+
+    def test_generates_sarif(self, sample_scan_results):
+        sample_scan_results[0]['dependency_file'] = 'package.json'
+        sarif_str = self.gen.generate_sarif(sample_scan_results)
+        data = json.loads(sarif_str)
+
+        assert data['version'] == '2.1.0'
+        run = data['runs'][0]
+        assert run['tool']['driver']['name'] == 'open-cve-scanner'
+        assert len(run['tool']['driver']['rules']) == 2
+        assert len(run['results']) == 2
+        assert run['results'][0]['locations'][0]['physicalLocation']['artifactLocation']['uri'] == 'package.json'
+        assert run['results'][0]['ruleId'] == 'CVE-2021-23369'
