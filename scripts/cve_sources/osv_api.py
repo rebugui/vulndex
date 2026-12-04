@@ -3,6 +3,7 @@
 OSV.dev (Google Open Source Vulnerability Database) API Client
 """
 
+from packaging.version import Version, InvalidVersion
 import requests
 import sys
 from typing import List, Dict, Optional
@@ -134,7 +135,7 @@ class OSVClient:
                 vuln_id = vuln.get('id')
                 if vuln_id and vuln_id not in seen_ids:
                     seen_ids.add(vuln_id)
-                    all_vulns.append(vuln)
+                    all_vulns.append(dict(vuln, exact_query=query))
 
         # Strategy 2: Package-only query (better recall) for ecosystems with poor coverage
         # This helps find CVEs that OSV might have missed with exact version matching
@@ -354,26 +355,43 @@ class OSVClient:
         affected_versions = []
         fixed_version = None
 
-        for affected in vuln.get('affected', []):
-            for version_range in affected.get('ranges', []):
-                events = version_range.get('events', [])
-                introduced = None
-                fixed = None
-
-                for event in events:
-                    if 'introduced' in event:
-                        introduced = event['introduced']
-                    elif 'fixed' in event:
-                        fixed = event['fixed']
-                        if not fixed_version:
-                            fixed_version = fixed
-
-                if introduced and fixed:
-                    affected_versions.append(f">={introduced}, <{fixed}")
-                elif fixed and not introduced:
-                    affected_versions.append(f"<{fixed}")
-                elif introduced and not fixed:
-                    affected_versions.append(f">={introduced}")
+        query = vuln.get("exact_query", {})
+        requested = query.get("package", {})
+        matching_fixes = []
+        for affected in vuln.get("affected", []):
+            package = affected.get("package", {})
+            if requested and package and (
+                package.get("name", "").lower() != requested["name"].lower()
+                or requested.get("ecosystem", package.get("ecosystem")) != package.get("ecosystem")
+            ):
+                continue
+            for version_range in affected.get("ranges", []):
+                if version_range.get("type") == "GIT":
+                    continue
+                start = None
+                for event in version_range.get("events", []):
+                    if "introduced" in event:
+                        start = event["introduced"]
+                        continue
+                    end = event.get("fixed") or event.get("last_affected") or event.get("limit")
+                    if end is None:
+                        continue
+                    upper = "<=" if "last_affected" in event else "<"
+                    affected_versions.append((f">={start}, " if start else "") + upper + end)
+                    if "fixed" in event:
+                        fixed_version = fixed_version or end
+                        if requested.get("ecosystem") == "PyPI":
+                            try:
+                                current = Version(query["version"])
+                                if (not start or start == "0" or Version(start) <= current) and current < Version(end):
+                                    matching_fixes.append(Version(end))
+                            except InvalidVersion:
+                                pass
+                    start = None
+                if start is not None:
+                    affected_versions.append(f">={start}")
+        if requested.get("ecosystem") == "PyPI":
+            fixed_version = str(min(matching_fixes)) if matching_fixes else None
 
         # Get references
         references = []
@@ -401,7 +419,8 @@ class OSVClient:
             'references': references,
             'published_date': published[:10] if published else None,
             'modified_date': modified[:10] if modified else None,
-            'source': 'OSV'
+            'source': 'OSV',
+            **({'osv_exact_query': query} if query else {})
         }
 
     def query_tensorflow(self, version: str) -> List[Dict]:

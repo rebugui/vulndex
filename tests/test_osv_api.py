@@ -245,3 +245,14 @@ class TestExtractCvssScore:
     def test_none_input(self, osv_client):
         assert osv_client._extract_cvss_score(None) is None
         assert osv_client._extract_cvss_score("") is None
+
+
+def test_parallel_release_branches(osv_client, monkeypatch):
+    events = [{"introduced": "2.2"}, {"fixed": "2.2.21"},
+              {"introduced": "3.2"}, {"fixed": "3.2.1"}]
+    record = {"id": "PYSEC-test", "affected": [{"package": {"name": "django", "ecosystem": "PyPI"},
+              "ranges": [{"type": "ECOSYSTEM", "events": events}]}]}
+    monkeypatch.setattr(osv_client, "_do_osv_query", lambda q: [record])
+    result, = osv_client.query("Django", "3.2.0", "PyPI")
+    assert result["affected_versions"] == ">=2.2, <2.2.21 | >=3.2, <3.2.1"
+    assert result["fixed_version"] == "3.2.1"

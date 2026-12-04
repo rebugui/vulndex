@@ -156,3 +156,21 @@ def test_policy_failures_respect_fail_on_threshold():
 
     assert len(failures) == 1
     assert failures[0]['vulnerability'] == 'CVE-HIGH'
+
+
+def test_exact_osv_evidence_is_scoped_to_query_identity():
+    scanner = make_scanner()
+    record = {"affected_versions": "<2.2.21", "fixed_version": "2.2.21",
+              "osv_exact_query": {"package": {"name": "Django", "ecosystem": "PyPI"}, "version": "3.2.0"}}
+    for name, version, eco, expected in [
+        ("Django", "3.2.0", "PyPI", [record]), ("other", "3.2.0", "PyPI", []),
+        ("Django", "3.2.1", "PyPI", []), ("Django", "3.2.0", "npm", []),
+    ]:
+        assert scanner.filter_by_version_range([record], version, None, name, eco) == expected
+
+
+def test_id_only_osv_batch_uses_full_lookup(monkeypatch):
+    scanner = make_scanner()
+    monkeypatch.setattr(scanner.osv_client, "query_batch_grouped",
+                        lambda queries: [[{"osv_id": "GHSA-test"}] for _ in queries])
+    assert scanner._prefetch_osv_for_dependencies([{"name": "lodash", "version": "4.17.15"}], "npm") == {}

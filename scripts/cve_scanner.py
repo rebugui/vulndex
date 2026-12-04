@@ -882,6 +882,8 @@ class CVEScanner:
             else:
                 existing = merged[merge_key]
 
+                if cve.get('osv_exact_query'):
+                    existing['osv_exact_query'] = cve['osv_exact_query']
                 existing_ids = set(existing.get('aliases', []))
                 existing_ids.update(identifiers)
                 existing['aliases'] = sorted(existing_ids)
@@ -940,7 +942,7 @@ class CVEScanner:
             return cves
         return [cve for cve in cves if self._finding_severity(cve) in severity_filter]
 
-    def filter_by_version_range(self, cves: List[Dict], current_version: str, latest_version: str = None) -> List[Dict]:
+    def filter_by_version_range(self, cves: List[Dict], current_version: str, latest_version: str = None, package_name=None, ecosystem=None) -> List[Dict]:
         """Filter CVEs that affect the current version
 
         버전 필터링 강화:
@@ -952,6 +954,13 @@ class CVEScanner:
         filtered = []
 
         for cve in cves:
+            exact = cve.get("osv_exact_query", {})
+            if package_name and ecosystem and exact == {
+                "package": {"name": package_name, "ecosystem": self.osv_client._normalize_ecosystem(ecosystem)},
+                "version": current_version,
+            }:
+                filtered.append(cve)
+                continue
             affected = cve.get('affected_versions') or ''  # None → '' 변환
             fixed_version = cve.get('fixed_version')
 
@@ -1495,7 +1504,7 @@ class CVEScanner:
                 )
 
                 # Filter by version range (항상 실행)
-                cves = self.filter_by_version_range(cves, version, result.get('latest_version'))
+                cves = self.filter_by_version_range(cves, version, result.get('latest_version'), package_name, ecosystem)
 
                 # Filter by severity
                 if severity_filter:
@@ -1638,8 +1647,16 @@ class CVEScanner:
             self._log(f"OSV batch prefetch failed: {e}", level='warning')
             return {}
 
+        # Batch responses may contain only advisory IDs and modification times.
+        # Re-query these packages individually to obtain aliases and version ranges.
+        incomplete = {key for key, vulns in zip(owners, grouped_results)
+                      if any(not v.get('affected_versions') and not v.get('aliases') for v in vulns)}
+        for key in incomplete:
+            del prefetched[key]
         seen_by_key = {key: set() for key in prefetched}
-        for key, vulns in zip(owners, grouped_results):
+        for key, query, vulns in zip(owners, queries, grouped_results):
+            if key in incomplete:
+                continue
             bucket = prefetched.setdefault(key, [])
             seen = seen_by_key.setdefault(key, set())
             for vuln in vulns:
@@ -1650,6 +1667,7 @@ class CVEScanner:
                 seen.add(vuln_key)
                 vuln_copy = vuln.copy()
                 vuln_copy['source'] = 'OSV'
+                vuln_copy['osv_exact_query'] = query
                 bucket.append(vuln_copy)
 
         self._log(f"OSV batch prefetched {sum(len(v) for v in prefetched.values())} CVEs for {len(prefetched)} packages")
