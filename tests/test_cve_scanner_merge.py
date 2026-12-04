@@ -2,7 +2,7 @@
 
 import json
 
-from cve_scanner import CVEScanner
+from scripts.cve_scanner import CVEScanner
 
 
 def make_scanner():

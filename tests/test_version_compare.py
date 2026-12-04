@@ -1,7 +1,7 @@
 """Tests for Version and VersionComparator."""
 
 import pytest
-from version_compare import Version, VersionComparator
+from scripts.utils.version_compare import Version, VersionComparator
 
 
 class TestVersion:

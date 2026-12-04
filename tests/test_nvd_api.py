@@ -5,7 +5,7 @@ from unittest.mock import patch, MagicMock
 import json
 
 # Module-level imports (conftest.py adds scripts dirs to sys.path)
-from cve_sources.nvd_api import NVDClient
+from scripts.cve_sources.nvd_api import NVDClient
 
 
 # ---------------------------------------------------------------------------
@@ -184,7 +184,8 @@ class TestParseResponse:
             }]
         }
         result = nvd_client._parse_response(data)
-        assert result[0]['cvss_score'] == 9.5  # fallback from CRITICAL string
+        assert result[0]['cvss_score'] is None
+        assert result[0]['severity'] == 'CRITICAL'
 
     def test_empty_vulnerabilities(self, nvd_client):
         assert nvd_client._parse_response({"vulnerabilities": []}) == []

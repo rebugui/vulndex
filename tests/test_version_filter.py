@@ -1,7 +1,7 @@
 """Tests for version filter utilities."""
 
 import pytest
-from version_filter import (
+from scripts.utils.version_filter import (
     extract_versions_from_description,
     infer_version_range_from_description,
     is_version_in_range_enhanced,

@@ -1,6 +1,6 @@
 """Tests for LLM ecosystem detector fallback behavior."""
 
-from utils.llm_ecosystem_detector import LLMEcosystemDetector
+from scripts.utils.llm_ecosystem_detector import LLMEcosystemDetector
 
 
 def make_detector(tmp_path):

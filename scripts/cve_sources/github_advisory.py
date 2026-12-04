@@ -141,6 +141,8 @@ class GitHubAdvisoryClient:
             source_name=self.SOURCE_NAME
         )
         
+        if advisories is None and getattr(self, "raise_on_failure", False):
+            raise RuntimeError(f"{self.SOURCE_NAME} request failed after retries")
         if advisories is None:
             return []
         
@@ -175,6 +177,8 @@ class GitHubAdvisoryClient:
             source_name=self.SOURCE_NAME
         )
         
+        if advisories is None and getattr(self, "raise_on_failure", False):
+            raise RuntimeError(f"{self.SOURCE_NAME} request failed after retries")
         if advisories is None:
             return []
         

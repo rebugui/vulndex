@@ -3,7 +3,7 @@
 import pytest
 from unittest.mock import patch, MagicMock
 
-from cve_sources.osv_api import OSVClient
+from scripts.cve_sources.osv_api import OSVClient
 
 
 # ---------------------------------------------------------------------------
@@ -125,7 +125,8 @@ class TestParseVulnerability:
 
     def test_no_cvss_with_db_severity_fallback(self, osv_client, sample_osv_no_cvss):
         result = osv_client._parse_vulnerability(sample_osv_no_cvss)
-        assert result['cvss_score'] == 7.5  # HIGH fallback from database_specific
+        assert result['cvss_score'] is None
+        assert result['severity'] == 'HIGH'
 
     def test_no_severity_at_all(self, osv_client):
         vuln = {

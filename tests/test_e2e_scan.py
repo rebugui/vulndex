@@ -4,9 +4,9 @@ import pytest
 from unittest.mock import patch, MagicMock, call
 import json
 
-from cve_sources.nvd_api import NVDClient
-from cve_sources.osv_api import OSVClient
-from cve_sources.github_advisory import GitHubAdvisoryClient
+from scripts.cve_sources.nvd_api import NVDClient
+from scripts.cve_sources.osv_api import OSVClient
+from scripts.cve_sources.github_advisory import GitHubAdvisoryClient
 
 
 # ---------------------------------------------------------------------------

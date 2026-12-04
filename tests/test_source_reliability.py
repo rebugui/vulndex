@@ -2,7 +2,7 @@
 
 import pytest
 from datetime import datetime, timedelta
-from source_reliability import SourceReliabilityScorer
+from scripts.utils.source_reliability import SourceReliabilityScorer
 
 
 class TestCalculateReliability:

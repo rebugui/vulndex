@@ -2,7 +2,7 @@
 
 import json
 import pytest
-from report_generator import ReportGenerator
+from scripts.utils.report_generator import ReportGenerator
 
 
 class TestSeverityLabel:

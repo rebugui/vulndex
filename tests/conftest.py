@@ -4,18 +4,6 @@ import os
 import sys
 import pytest
 
-# Add scripts directory to path so we can import modules
-PROJECT_ROOT = os.path.dirname(os.path.dirname(__file__))
-SCRIPTS_DIR = os.path.join(PROJECT_ROOT, 'scripts')
-UTILS_DIR = os.path.join(SCRIPTS_DIR, 'utils')
-SOURCES_DIR = os.path.join(SCRIPTS_DIR, 'cve_sources')
-
-# Only add scripts/ to path — cve_sources is a proper package with __init__.py
-if SCRIPTS_DIR not in sys.path:
-    sys.path.insert(0, SCRIPTS_DIR)
-if UTILS_DIR not in sys.path:
-    sys.path.insert(0, UTILS_DIR)
-
 FIXTURES_DIR = os.path.join(os.path.dirname(__file__), 'fixtures')
 
 

@@ -1,6 +1,6 @@
 [build-system]
 requires = ["setuptools>=68.0", "wheel"]
-build-backend = "setuptools.backends._legacy:_Backend"
+build-backend = "setuptools.build_meta"
 
 [project]
 name = "open-cve-scanner"
@@ -12,6 +12,7 @@ requires-python = ">=3.9"
 dependencies = [
     "requests>=2.28.0",
     "semver>=3.0.0",
+    "semantic-version>=2.10,<3",
     "openpyxl>=3.1.0",
     "packaging>=23.0",
     "toml>=0.10.2",
@@ -28,10 +29,11 @@ dev = [
 ]
 
 [project.scripts]
-cve-scanner = "scripts.cve_scanner:main"
+cvelens = "open_cve_scanner.cli:main"
+cve-scanner = "open_cve_scanner.cli:legacy_main"
 
 [tool.setuptools.packages.find]
-include = ["scripts*"]
+include = ["scripts*", "open_cve_scanner*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

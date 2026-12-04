@@ -1,10 +1,45 @@
-# CVE Scanner
+![CVE Lens](docs/cve-lens.svg)
 
-오픈소스 취약점 분석 스킬 - Open Source Vulnerability Scanner
+사용 중인 오픈소스 제품과 버전을 입력하면 공개 취약점, 영향 범위와 권고의 수정 버전을 조회합니다.
 
-## 🎯 개요
+## 첫 검사
 
-CVE Scanner는 오픈소스 소프트웨어의 보안 취약점을 분석하고 리포트를 생성하는 강력한 도구입니다. NVD(NIST), OSV.dev(Google), GitHub Advisory 3개 데이터 소스에서 CVE 취약점을 조회하여 최신 버전 정보와 함께 보안 리포트를 제공합니다.
+저장소 루트에서 설치한 뒤 실행하세요.
+
+```sh
+pipx install .
+cvelens scan lodash 4.17.15 -e npm --quiet --output terminal
+```
+
+설치본으로 실행한 결과의 첫 여섯 줄입니다. 발견 건수는 권고 데이터가 갱신되면 달라집니다.
+
+```text
+CVE Lens
+────────────────────────────────────────────────────────────
+lodash@4.17.15  [npm]
+Status   complete
+Sources  GitHub complete, OSV complete
+Findings 5
+```
+
+각 발견 아래에 CVE ID, CVSS 점수, 영향 범위, 수정 버전과 출처를 표시합니다. 일부 소스 조회가 실패하면 상태는 `partial`, 전부 실패하면 `failed`입니다.
+
+```mermaid
+flowchart LR
+    A[제품·버전 또는 의존성 파일] --> B[제품과 생태계 식별]
+    B --> C[대상에 맞는 권고 소스 조회]
+    C --> D[별칭 병합과 버전 범위 판정]
+    D --> E[터미널 또는 보고서]
+```
+
+## 파일 검사와 CI
+
+```sh
+cvelens scan --file package-lock.json
+cvelens scan --file package-lock.json --output sarif --fail-on HIGH > results.sarif
+```
+
+대화형 `cvelens scan`은 텍스트 화면을 사용합니다. 파일로 리디렉션하거나 기존 `cve-scanner` 명령을 사용하면 기본 형식은 Markdown입니다.
 
 ## ✨ 주요 기능
 
@@ -37,18 +72,6 @@ CVE Scanner는 오픈소스 소프트웨어의 보안 취약점을 분석하고 
 - **Excel** - 스프레드시트 분석용
 - **CSV** - 데이터 처리용
 - **JSON** - 프로그래밍 연동용
-
-## 🚀 빠른 시작
-
-### 설치
-
-```bash
-# 저장소 클론 또는 스킬 디렉토리로 이동
-cd ~/.openclaw/workspace/skills/cve-scanner
-
-# 의존성 설치
-pip install -r requirements.txt
-```
 
 ### 기본 사용법
 
@@ -273,3 +296,18 @@ MIT License
 - [OSV.dev API Documentation](https://osv.dev/docs/)
 - [GitHub Advisory API](https://docs.github.com/en/rest/security-advisories)
 - [CVSS v3.1 Specification](https://www.first.org/cvss/v3.1/specification-document)
+
+### 검사 완전성과 종료 코드
+
+JSON의 `source_status`는 조회한 소스별 결과를, `scan_status`는 패키지 전체 결과를 나타냅니다.
+일부 소스가 실패하면 `partial`로 표시하고 확보한 발견 결과를 출력합니다.
+전부 실패하면 `failed`이며 CVE 수와 긴급도는 `null`입니다.
+검사 완료는 종료 코드 0, 부분·전체 실패와 실행 오류는 1, 정책 위반 및 잘못된 인자는 2입니다.
+`--max-retries 0`은 최초 요청만 수행합니다.
+
+### 버전 판정과 CI 필터
+
+- `package.json`의 범위는 인접한 `package-lock.json`에서 해당 범위를 만족하는 버전을 찾아 검사합니다. 잠금 정보나 확정 버전이 없는 항목은 미평가로 보고하고 종료 코드 1을 반환합니다. JSON의 `constraint`, `version_source`에서 근거를 확인할 수 있습니다.
+- `requirements.txt`의 정확한 핀은 post/dev 접미사를 보존합니다. 범위 제약만 주어진 패키지는 설치 버전 미확정으로 처리합니다.
+- `--severity LOW,HIGH`는 보고서에 표시할 등급을 선택합니다. `--fail-on HIGH`는 억제 규칙을 적용한 전체 발견을 평가합니다.
+- `upgrade_recommendation.candidate_assessments`는 조회된 권고를 기준으로 후보별 해소·잔존·판정 불가 ID를 제공합니다. 확인 가능한 후보가 없으면 최소 권장 버전은 비어 있습니다.

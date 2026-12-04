@@ -51,7 +51,7 @@ class ReportGenerator:
         lines.append("## 📊 요약 (Executive Summary)")
         lines.append("")
 
-        total_cves = sum(r.get('total_cves', 0) for r in results)
+        total_cves = sum((r.get('total_cves') or 0) for r in results)
         severity_totals = {'CRITICAL': 0, 'HIGH': 0, 'MEDIUM': 0, 'LOW': 0, 'NONE': 0}
 
         for result in results:
@@ -92,6 +92,11 @@ class ReportGenerator:
             lines.append(f"| 현재 버전 | `{result['current_version']}` |")
             lines.append(f"| 최신 버전 | `{result.get('latest_version', 'N/A')}` |")
             lines.append(f"| 생태계 | {result.get('ecosystem', 'N/A')} |")
+            if result.get('scan_status') in {'partial', 'failed'}:
+                lines.append(f"| 조회 상태 | {result['scan_status']} |")
+            if result.get('scan_status') == 'failed':
+                lines.append("| 발견 CVE 수 | 미평가 |")
+                continue
             lines.append(f"| 발견 CVE 수 | {result['total_cves']}건 |")
             lines.append("")
 
@@ -108,7 +113,7 @@ class ReportGenerator:
                     cvss = vuln.get('cvss_score', 'N/A')
                     cvss_str = f"{cvss:.1f}" if isinstance(cvss, (int, float)) else str(cvss)
 
-                    severity = self._get_severity_label(cvss if isinstance(cvss, (int, float)) else 0)
+                    severity = self._get_severity_label(cvss if isinstance(cvss, (int, float)) else None)
                     severity_emoji = self.SEVERITY_EMOJIS.get(severity, '')
 
                     affected = vuln.get('affected_versions', 'N/A') or 'N/A'
@@ -202,7 +207,7 @@ class ReportGenerator:
 
             for vuln in package.get('vulnerabilities', []):
                 vuln_id = self._primary_vuln_id(vuln)
-                cvss = vuln.get('cvss_score', 0) or 0
+                cvss = vuln.get('cvss_score')
                 severity = self._get_severity_label(cvss)
                 description = vuln.get('description') or vuln_id
                 fixed_version = vuln.get('fixed_version') or 'N/A'
@@ -351,7 +356,7 @@ class ReportGenerator:
                 ws_detail.cell(row=row, column=2, value=result.get('current_version', ''))
                 ws_detail.cell(row=row, column=3, value=vuln.get('cve_id') or vuln.get('osv_id') or vuln.get('ghsa_id', ''))
 
-                cvss = vuln.get('cvss_score', 0) or 0
+                cvss = vuln.get('cvss_score')
                 severity = self._get_severity_label(cvss)
                 ws_detail.cell(row=row, column=4, value=severity)
                 ws_detail.cell(row=row, column=5, value=cvss)
@@ -415,7 +420,7 @@ class ReportGenerator:
                     result.get('latest_version', ''),
                     result.get('ecosystem', ''),
                     vuln.get('cve_id') or vuln.get('osv_id') or vuln.get('ghsa_id', ''),
-                    self._get_severity_label(vuln.get('cvss_score', 0) or 0),
+                    self._get_severity_label(vuln.get('cvss_score')),
                     vuln.get('cvss_score', ''),
                     vuln.get('affected_versions', ''),
                     vuln.get('fixed_version', ''),
@@ -448,6 +453,8 @@ class ReportGenerator:
 
     def _get_severity_label(self, cvss_score: float) -> str:
         """Get severity label from CVSS score"""
+        if cvss_score is None:
+            return 'UNKNOWN'
         if cvss_score >= 9.0:
             return 'CRITICAL'
         elif cvss_score >= 7.0:

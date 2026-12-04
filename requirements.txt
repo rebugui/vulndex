@@ -1,6 +1,7 @@
 # OpenClaw Dependencies
 requests>=2.28.0
 semver>=3.0.0
+semantic-version>=2.10,<3
 openpyxl>=3.1.0
 packaging>=23.0
 toml>=0.10.2

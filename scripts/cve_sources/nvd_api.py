@@ -102,6 +102,8 @@ class NVDClient:
             source_name=self.SOURCE_NAME
         )
         
+        if result is None and getattr(self, "raise_on_failure", False):
+            raise RuntimeError(f"{self.SOURCE_NAME} request failed after retries")
         return result
     
     def search_by_cpe(self, cpe_string: str) -> List[Dict]:
@@ -516,11 +518,6 @@ class NVDClient:
                 except Exception:
                     pass
 
-            # Last resort: map baseSeverity string → approximate score
-            if cvss_score is None and cvss_severity:
-                _sev_map = {'CRITICAL': 9.5, 'HIGH': 7.5, 'MEDIUM': 5.5, 'LOW': 2.0}
-                cvss_score = _sev_map.get(cvss_severity.upper())
-            
             # Get description
             descriptions = cve_item.get('descriptions', [])
             description = ''
@@ -552,6 +549,7 @@ class NVDClient:
                 'cve_id': cve_id,
                 'cvss_score': cvss_score,
                 'cvss_vector': cvss_vector,
+                'severity': cvss_severity,
                 'description': description,
                 'affected_versions': affected_versions,
                 'fixed_version': fixed_version,

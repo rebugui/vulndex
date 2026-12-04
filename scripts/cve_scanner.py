@@ -3,11 +3,15 @@
 CVE Scanner - Open Source Vulnerability Analyzer
 """
 
+from semantic_version import NpmSpec, Version as SemVer
+from packaging.specifiers import SpecifierSet
+from packaging.version import Version
 import argparse
 import json
 import os
 import re
 import sys
+from contextvars import ContextVar
 from datetime import datetime
 from typing import List, Dict, Optional, Any
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -22,6 +26,16 @@ from utils.version_compare import VersionComparator
 from utils.report_generator import ReportGenerator
 from utils.version_filter import filter_cves_by_version
 from utils.latest_version import LatestVersionFetcher
+
+
+_source_status = ContextVar("source_status", default=None)
+
+
+def record_source(source, status):
+    states = _source_status.get()
+    if states is not None:
+        previous = states.get(source)
+        states[source] = status if previous in (None, status) else "partial"
 
 
 class CVEScanner:
@@ -69,6 +83,8 @@ class CVEScanner:
         self.nvd_client = NVDClient(api_key=api_keys.get('nvd'), quiet=quiet, max_retries=max_retries)
         self.osv_client = OSVClient(quiet=quiet, max_retries=max_retries)
         self.github_client = GitHubAdvisoryClient(token=api_keys.get('github'), quiet=quiet, max_retries=max_retries)
+        for client in (self.nvd_client, self.osv_client, self.github_client):
+            client.raise_on_failure = True
         self.version_comparator = VersionComparator()
         self.report_generator = ReportGenerator()
         self.latest_version_fetcher = LatestVersionFetcher(quiet=quiet, max_retries=max_retries)
@@ -483,6 +499,21 @@ class CVEScanner:
         ecosystem: Optional[str] = None,
         prefetched_osv_cves: Optional[List[Dict]] = None,
     ) -> List[Dict]:
+        if _source_status.get() is not None:
+            return self._fetch_cves(package_name, version, ecosystem, prefetched_osv_cves)
+        token = _source_status.set({})
+        try:
+            return self._fetch_cves(package_name, version, ecosystem, prefetched_osv_cves)
+        finally:
+            _source_status.reset(token)
+
+    def _fetch_cves(
+        self,
+        package_name: str,
+        version: str,
+        ecosystem: Optional[str] = None,
+        prefetched_osv_cves: Optional[List[Dict]] = None,
+    ) -> List[Dict]:
         """Fetch CVEs from all sources in parallel
 
         Phase 3 Improvements:
@@ -502,7 +533,10 @@ class CVEScanner:
         # Check cache first
         cache_key = f"{package_name}:{version}:{ecosystem}"
         if self.cache_enabled and cache_key in self.cache:
-            return self.cache[cache_key]
+            cached, states = self.cache[cache_key]
+            for source, status in states.items():
+                record_source(source, status)
+            return cached
 
         # 원래 패키지명을 항상 최우선으로 시도 (확장명 variant보다 먼저)
         # lodash-es 같은 alias가 먼저 매칭되면 lodash의 CVE를 놓칠 수 있음
@@ -515,7 +549,7 @@ class CVEScanner:
             # Phase 1: Specialized queries for problematic packages
             specialized_query = self._get_specialized_query(name_variant, version, ecosystem)
 
-            if specialized_query:
+            if specialized_query is not None:
                 # Use specialized query (TensorFlow, Redis, MySQL)
                 self._log(f"Using specialized query for {name_variant}")
                 all_cves = specialized_query
@@ -537,21 +571,13 @@ class CVEScanner:
                     all_cves.extend(variant_cves)
                     break  # Found CVEs, stop trying other names
 
-        # If still no CVEs, try original name as last resort
-        if not all_cves:
-            all_cves = self._fetch_cves_from_sources(
-                package_name,
-                version,
-                ecosystem,
-                prefetched_osv_cves=prefetched_osv_cves,
-            )
-
         # Merge and deduplicate
         merged_cves = self._merge_cves(all_cves)
 
         # Cache results
-        if self.cache_enabled:
-            self.cache[cache_key] = merged_cves
+        states = _source_status.get()
+        if self.cache_enabled and states and all(v == "complete" for v in states.values()):
+            self.cache[cache_key] = merged_cves, states.copy()
 
         return merged_cves
 
@@ -570,6 +596,7 @@ class CVEScanner:
         failed_sources = []
 
         if prefetched_osv_cves is not None:
+            record_source("OSV", "complete")
             for cve in prefetched_osv_cves:
                 cve_copy = cve.copy()
                 cve_copy['source'] = 'OSV'
@@ -603,12 +630,14 @@ class CVEScanner:
                     source = futures[future]
                     try:
                         cves = future.result(timeout=60)
+                        record_source(source, "complete")
                         if cves:
                             for cve in cves:
                                 cve['source'] = source
                             all_cves.extend(cves)
                             self._log(f"✓ {source}: {len(cves)} CVEs found")
                     except Exception as e:
+                        record_source(source, "failed")
                         failed_sources.append(source)
                         self._log(f"Failed to fetch from {source}: {e}", level='warning')
 
@@ -619,6 +648,7 @@ class CVEScanner:
             self._log(f"OSV returned 0 results for {package_name}, trying NVD keyword fallback")
             try:
                 nvd_fallback = self.nvd_client.search_by_keyword(package_name)
+                record_source("NVD", "complete")
                 if nvd_fallback:
                     # NVD 키워드 결과 필터링: description에 패키지명이 주 소프트웨어로 언급된 것만
                     filtered = self._filter_relevant_nvd_cves(nvd_fallback, package_name)
@@ -630,6 +660,7 @@ class CVEScanner:
                     else:
                         self._log(f"NVD keyword fallback: 0 relevant CVEs after filtering (discarded {len(nvd_fallback)})")
             except Exception as e:
+                record_source("NVD", "failed")
                 self._log(f"NVD keyword fallback failed for {package_name}: {e}", level='warning')
         elif osv_count == 0 and is_ecosystem_osv_reliable:
             self._log(f"OSV returned 0 results for npm package '{package_name}@{version}' — trusting OSV accuracy, skipping NVD fallback")
@@ -664,131 +695,35 @@ class CVEScanner:
         """
         package_lower = package_name.lower()
 
-        # TensorFlow 특화 쿼리
-        if package_lower in ['tensorflow', 'tensorflow-gpu', 'tensorflow-cpu']:
-            self._log(f"Using TensorFlow specialized query (enhanced multi-source)")
+        queries = []
+        if package_lower in {'tensorflow', 'tensorflow-gpu', 'tensorflow-cpu'}:
+            queries = [
+                ('OSV', self.osv_client.query_tensorflow, (version,)),
+                ('GitHub', self.github_client.search_advisories, ('tensorflow', 'PyPI')),
+                ('NVD', self.nvd_client.search_cves, ('tensorflow', version)),
+            ]
+        elif package_lower in {'pillow', 'urllib3'} and ecosystem == 'PyPI':
+            queries = [
+                ('OSV', self.osv_client.query, (package_name, version, ecosystem)),
+                ('GitHub', self.github_client.search_advisories, (package_lower, ecosystem)),
+            ]
+        elif package_lower in {'redis', 'mysql'} and ecosystem == 'software':
+            lookup = self.nvd_client.search_redis if package_lower == 'redis' else self.nvd_client.search_mysql
+            queries = [('NVD', lookup, (version,)), ('OSV', self.osv_client.query, (package_name, version, None))]
+        else:
+            return None
 
-            all_cves = []
-
-            # 1. OSV에서 TensorFlow CVE 조회 (버전 범위 매칭)
-            osv_cves = self.osv_client.query_tensorflow(version)
-            for cve in osv_cves:
-                cve['source'] = 'OSV'
-            all_cves.extend(osv_cves)
-
-            # 2. GitHub Advisory에서 TensorFlow CVE 추가 조회
-            # GitHub Advisory가 TensorFlow를 더 잘 커버함
+        findings = []
+        for source, query, args in queries:
             try:
-                github_cves = self.github_client.search_advisories('tensorflow', 'PyPI')
-                if github_cves:
-                    for cve in github_cves:
-                        cve['source'] = 'GitHub'
-                    all_cves.extend(github_cves)
-            except Exception as e:
-                self._log(f"GitHub Advisory query failed for TensorFlow: {e}", level='warning')
-
-            # 3. NVD에서도 TensorFlow CVE 조회
-            try:
-                nvd_cves = self.nvd_client.search_cves('tensorflow', version)
-                if nvd_cves:
-                    for cve in nvd_cves:
-                        cve['source'] = 'NVD'
-                    all_cves.extend(nvd_cves)
-            except Exception as e:
-                self._log(f"NVD query failed for TensorFlow: {e}", level='warning')
-
-            # 중복 제거 및 병합
-            return self._merge_cves(all_cves)
-
-        # Redis 특화 쿼리 (software)
-        if package_lower == 'redis' and ecosystem == 'software':
-            self._log(f"Using Redis specialized query (multi-CPE pattern)")
-            cves = self.nvd_client.search_redis(version)
-            for cve in cves:
-                cve['source'] = 'NVD'
-            # Add OSV and GitHub
-            try:
-                osv_cves = self.osv_client.query(package_name, version, None)
-                if osv_cves:
-                    for cve in osv_cves:
-                        cve['source'] = 'OSV'
-                    cves.extend(osv_cves)
-            except Exception:
-                pass
-            return cves
-
-        # MySQL 특화 쿼리 (software)
-        if package_lower == 'mysql' and ecosystem == 'software':
-            self._log(f"Using MySQL specialized query (Oracle CPU processing)")
-            cves = self.nvd_client.search_mysql(version)
-            for cve in cves:
-                cve['source'] = 'NVD'
-            # Add OSV and GitHub
-            try:
-                osv_cves = self.osv_client.query(package_name, version, None)
-                if osv_cves:
-                    for cve in osv_cves:
-                        cve['source'] = 'OSV'
-                    cves.extend(osv_cves)
-            except Exception:
-                pass
-            return cves
-
-        # Pillow 특화 쿼리 (이미지 처리 라이브러리)
-        if package_lower == 'pillow' and ecosystem == 'PyPI':
-            self._log(f"Using Pillow specialized query (multi-source)")
-
-            all_cves = []
-
-            # OSV + GitHub Advisory 조합
-            try:
-                osv_cves = self.osv_client.query(package_name, version, ecosystem)
-                if osv_cves:
-                    for cve in osv_cves:
-                        cve['source'] = 'OSV'
-                    all_cves.extend(osv_cves)
-            except Exception:
-                pass
-
-            try:
-                github_cves = self.github_client.search_advisories('pillow', 'PyPI')
-                if github_cves:
-                    for cve in github_cves:
-                        cve['source'] = 'GitHub'
-                    all_cves.extend(github_cves)
-            except Exception:
-                pass
-
-            return self._merge_cves(all_cves) if all_cves else None
-
-        # urllib3 특화 쿼리 (HTTP 클라이언트 라이브러리)
-        if package_lower == 'urllib3' and ecosystem == 'PyPI':
-            self._log(f"Using urllib3 specialized query (multi-source)")
-
-            all_cves = []
-
-            # OSV + GitHub Advisory 조합
-            try:
-                osv_cves = self.osv_client.query(package_name, version, ecosystem)
-                if osv_cves:
-                    for cve in osv_cves:
-                        cve['source'] = 'OSV'
-                    all_cves.extend(osv_cves)
-            except Exception:
-                pass
-
-            try:
-                github_cves = self.github_client.search_advisories('urllib3', 'PyPI')
-                if github_cves:
-                    for cve in github_cves:
-                        cve['source'] = 'GitHub'
-                    all_cves.extend(github_cves)
-            except Exception:
-                pass
-
-            return self._merge_cves(all_cves) if all_cves else None
-
-        return None
+                records = query(*args)
+            except Exception as exc:
+                record_source(source, 'failed')
+                self._log(f"{source} lookup failed: {exc}", level='warning')
+                continue
+            record_source(source, 'complete')
+            findings.extend(dict(record, source=source) for record in records)
+        return self._merge_cves(findings)
 
     def _vulnerability_identifiers(self, cve: Dict) -> List[str]:
         """Collect CVE/GHSA/OSV aliases used to identify the same advisory."""
@@ -929,7 +864,10 @@ class CVEScanner:
                 cve_published_date=pub_date,
             )
 
-            normalized_range = self._normalize_affected_versions(cve.get('affected_versions'))
+            range_text = cve.get('affected_versions')
+            if source == 'OSV' and range_text:
+                range_text = re.sub(r'(?<![^,| ])>=0,\s*(?=<)', '', range_text)
+            normalized_range = self._normalize_affected_versions(range_text)
 
             if merge_key not in merged:
                 record = cve.copy()
@@ -955,7 +893,7 @@ class CVEScanner:
 
                 existing_cvss = existing.get('cvss_score', 0) or 0
                 new_cvss = cve.get('cvss_score', 0) or 0
-                if new_cvss > existing_cvss:
+                if cve.get('cvss_score') is not None and (existing.get('cvss_score') is None or new_cvss > existing_cvss):
                     existing['cvss_score'] = new_cvss
                     existing['cvss_vector'] = cve.get('cvss_vector') or existing.get('cvss_vector')
 
@@ -997,52 +935,10 @@ class CVEScanner:
         return result
 
     def filter_by_severity(self, cves: List[Dict], severity_filter: List[str]) -> List[Dict]:
-        """
-        Filter CVEs by severity level
-
-        Supports range-based filtering:
-        - 'CRITICAL' → CRITICAL only
-        - 'HIGH' → CRITICAL + HIGH
-        - 'MEDIUM' → CRITICAL + HIGH + MEDIUM
-        - 'LOW' → CRITICAL + HIGH + MEDIUM + LOW
-        """
-        if not severity_filter or 'ALL' in severity_filter:
+        """Select only explicitly requested severity labels."""
+        if not severity_filter or "ALL" in severity_filter:
             return cves
-
-        # Define severity levels with numeric values for range filtering
-        severity_levels = {
-            'CRITICAL': 4,
-            'HIGH': 3,
-            'MEDIUM': 2,
-            'LOW': 1,
-            'NONE': 0
-        }
-
-        # Get minimum severity level from filter
-        min_severity = 0
-        for sev in severity_filter:
-            sev_upper = sev.upper()
-            if sev_upper in severity_levels:
-                min_severity = max(min_severity, severity_levels[sev_upper])
-
-        filtered = []
-        for cve in cves:
-            cvss_score = cve.get('cvss_score', 0) or 0
-
-            # If CVSS score is None/0 but CVE has version match, assign default MEDIUM
-            if cvss_score == 0 and cve.get('affected_versions'):
-                cvss_score = 5.0  # Default to MEDIUM
-
-            severity = self._get_severity_label(cvss_score)
-            cve_severity_level = severity_levels.get(severity, 0)
-
-            # Include if severity level >= minimum requested
-            if cve_severity_level >= min_severity:
-                cve['severity'] = severity
-                cve['cvss_score'] = cvss_score
-                filtered.append(cve)
-
-        return filtered
+        return [cve for cve in cves if self._finding_severity(cve) in severity_filter]
 
     def filter_by_version_range(self, cves: List[Dict], current_version: str, latest_version: str = None) -> List[Dict]:
         """Filter CVEs that affect the current version
@@ -1094,6 +990,13 @@ class CVEScanner:
             filtered.append(cve)
 
         return filtered
+
+    def _finding_severity(self, finding):
+        score = finding.get("cvss_score")
+        if score is not None:
+            return self._get_severity_label(score)
+        label = str(finding.get("severity") or "").upper()
+        return "MEDIUM" if label == "MODERATE" else label if label in self.SEVERITY_LEVELS else "UNKNOWN"
 
     def _get_severity_label(self, cvss_score: float) -> str:
         """Get severity label from CVSS score"""
@@ -1219,19 +1122,21 @@ class CVEScanner:
 
     def _recalculate_result_summary(self, result: Dict):
         """Recalculate counts after applying suppressions."""
+        if result.get("scan_status") == "failed":
+            return
         vulns = result.get('vulnerabilities', [])
         severity_summary = {'CRITICAL': 0, 'HIGH': 0, 'MEDIUM': 0, 'LOW': 0, 'NONE': 0}
         for vuln in vulns:
-            cvss = vuln.get('cvss_score', 0) or 0
-            severity = self._get_severity_label(cvss)
-            severity_summary[severity] += 1
+            cvss = vuln.get('cvss_score')
+            severity = self._finding_severity(vuln)
+            severity_summary[severity] = severity_summary.get(severity, 0) + 1
 
         result['total_cves'] = len(vulns)
         result['severity_summary'] = severity_summary
         result['upgrade_recommendation'] = self._get_upgrade_recommendation(
             vulns,
             result.get('current_version', ''),
-            result.get('latest_version'),
+            result.get('latest_version'), result.get('ecosystem'),
         )
 
     def apply_ignore_file(self, results: List[Dict], ignore_file: str) -> List[Dict]:
@@ -1265,8 +1170,8 @@ class CVEScanner:
         failures = []
         for result in results:
             for vuln in result.get('vulnerabilities', []):
-                cvss = vuln.get('cvss_score', 0) or 0
-                severity = self._get_severity_label(cvss)
+                cvss = vuln.get('cvss_score')
+                severity = self._finding_severity(vuln)
                 if self._severity_rank(severity) >= threshold:
                     failures.append({
                         'package': result.get('name'),
@@ -1401,34 +1306,44 @@ class CVEScanner:
 
             # Search CVEs using CPE
             # Use specialized search for software with known CPE quirks
-            _sw_lower = software_name.lower()
-            if _sw_lower in ('nexus', 'nexus3'):
-                cves = self.nvd_client.search_nexus(version)
-            elif _sw_lower == 'redis':
-                cves = self.nvd_client.search_redis(version)
-            elif _sw_lower == 'mysql':
-                cves = self.nvd_client.search_mysql(version)
-            else:
-                cves = self.nvd_client.search_by_cpe_with_version(vendor, product, version)
+            try:
+                _sw_lower = software_name.lower()
+                if _sw_lower in ('nexus', 'nexus3'):
+                    cves = self.nvd_client.search_nexus(version)
+                elif _sw_lower == 'redis':
+                    cves = self.nvd_client.search_redis(version)
+                elif _sw_lower == 'mysql':
+                    cves = self.nvd_client.search_mysql(version)
+                else:
+                    cves = self.nvd_client.search_by_cpe_with_version(vendor, product, version)
+
+                record_source("NVD", "complete")
+            except Exception:
+                record_source("NVD", "failed")
+                cves = []
 
             # Add OSV source for completeness
             try:
                 osv_cves = self.osv_client.query(software_name, version, None)
+                record_source("OSV", "complete")
                 if osv_cves:
                     for cve in osv_cves:
                         cve['source'] = 'OSV'
                     cves.extend(osv_cves)
             except Exception as e:
+                record_source("OSV", "failed")
                 self._log(f"OSV query failed for {software_name}: {e}", level='warning')
 
             # Add GitHub Advisory source (also covers independent software like Jenkins, GitLab, Grafana)
             try:
                 github_cves = self.github_client.search_advisories(software_name, ecosystem=None)
+                record_source("GitHub", "complete")
                 if github_cves:
                     for cve in github_cves:
                         cve['source'] = 'GitHub'
                     cves.extend(github_cves)
             except Exception as e:
+                record_source("GitHub", "failed")
                 self._log(f"GitHub query failed for {software_name}: {e}", level='warning')
 
             # Merge and deduplicate CVEs
@@ -1460,9 +1375,9 @@ class CVEScanner:
             # Calculate severity summary
             severity_summary = {'CRITICAL': 0, 'HIGH': 0, 'MEDIUM': 0, 'LOW': 0, 'NONE': 0}
             for cve in merged_cves:
-                cvss = cve.get('cvss_score', 0) or 0
-                severity = self._get_severity_label(cvss)
-                severity_summary[severity] += 1
+                cvss = cve.get('cvss_score')
+                severity = self._finding_severity(cve)
+                severity_summary[severity] = severity_summary.get(severity, 0) + 1
 
             # Determine upgrade recommendation
             upgrade_rec = self._get_upgrade_recommendation(merged_cves, version, None)
@@ -1479,6 +1394,33 @@ class CVEScanner:
         return result
 
     def scan_package(
+        self,
+        package_name: str,
+        version: str,
+        ecosystem: Optional[str] = None,
+        severity_filter: List[str] = None,
+        prefetched_osv_cves: Optional[List[Dict]] = None,
+    ) -> Dict:
+        states = {}
+        token = _source_status.set(states)
+        try:
+            result = self._scan_package(package_name, version, ecosystem, severity_filter, prefetched_osv_cves)
+        finally:
+            _source_status.reset(token)
+        failures = [source for source, status in states.items() if status != "complete"]
+        result["source_status"] = states
+        if result["errors"] or (states and all(v == "failed" for v in states.values())):
+            result["scan_status"] = "failed"
+            result["total_cves"] = None
+            result["upgrade_recommendation"]["urgency"] = None
+        elif failures:
+            result["scan_status"] = "partial"
+        else:
+            result["scan_status"] = "complete"
+        result["errors"].extend(f"{source} vulnerability lookup failed" for source in failures)
+        return result
+
+    def _scan_package(
         self,
         package_name: str,
         version: str,
@@ -1540,7 +1482,7 @@ class CVEScanner:
                     latest_version = self.get_latest_version(package_name, ecosystem)
                     result['latest_version'] = latest_version
                 except Exception as e:
-                    result['errors'].append(f"Failed to get latest version: {e}")
+                    result["latest_version_error"] = str(e)
                     self._log(f"Failed to get latest version for {package_name}: {e}", level='warning')
 
             # Fetch CVEs
@@ -1565,12 +1507,12 @@ class CVEScanner:
                 # Calculate severity summary
                 severity_summary = {'CRITICAL': 0, 'HIGH': 0, 'MEDIUM': 0, 'LOW': 0, 'NONE': 0}
                 for cve in cves:
-                    cvss = cve.get('cvss_score', 0) or 0
-                    severity = self._get_severity_label(cvss)
-                    severity_summary[severity] += 1
+                    cvss = cve.get('cvss_score')
+                    severity = self._finding_severity(cve)
+                    severity_summary[severity] = severity_summary.get(severity, 0) + 1
 
                 # Determine upgrade recommendation
-                upgrade_rec = self._get_upgrade_recommendation(cves, version, result['latest_version'])
+                upgrade_rec = self._get_upgrade_recommendation(cves, version, result['latest_version'], ecosystem)
 
                 result['total_cves'] = len(cves)
                 result['severity_summary'] = severity_summary
@@ -1588,33 +1530,51 @@ class CVEScanner:
         return result
 
     def _get_upgrade_recommendation(self, cves: List[Dict], current_version: str,
-                                     latest_version: Optional[str]) -> Dict:
+                                     latest_version: Optional[str], ecosystem: Optional[str] = None) -> Dict:
         """Determine upgrade recommendation"""
-        critical_high_cves = [c for c in cves if (c.get('cvss_score', 0) or 0) >= 7.0]
+        labels = [self._finding_severity(cve) for cve in cves]
+        critical_high_cves = [label for label in labels if label in ('CRITICAL', 'HIGH')]
 
-        # Find minimum safe version
-        fixed_versions = []
-        for cve in cves:
-            fixed = cve.get('fixed_version')
-            if fixed:
-                fixed_versions.append(fixed)
-
-        min_safe_version = None
-        if fixed_versions:
-            fixed_versions.sort(key=lambda v: self.version_comparator.parse_version(v), reverse=True)
-            min_safe_version = fixed_versions[0]
+        candidates = {str(v["fixed_version"]) for v in cves if v.get("fixed_version")}
+        if latest_version:
+            candidates.add(str(latest_version))
+        assessments = {}
+        safe = []
+        for candidate in sorted(candidates):
+            groups = {"resolved": [], "remaining": [], "unknown": []}
+            for vuln in cves:
+                identifier = self._preferred_identifier(self._vulnerability_identifiers(vuln)) or "unknown"
+                status = "unknown"
+                ranges = vuln.get("affected_versions")
+                if ranges:
+                    try:
+                        parse = SemVer if ecosystem == "npm" else Version
+                        parsed = parse(candidate)
+                        if ecosystem == "npm":
+                            expr = ranges.replace(",", " ").replace("||", "|").replace("|", " || ")
+                            affected = parsed in NpmSpec(" ".join(expr.split()))
+                        else:
+                            clauses = [SpecifierSet(group.strip()) for group in ranges.split("|")]
+                            affected = any(clause.contains(parsed, prereleases=True) for clause in clauses)
+                        if affected:
+                            status = "remaining"
+                        elif vuln.get("fixed_version") and parsed >= parse(str(vuln["fixed_version"])):
+                            status = "resolved"
+                    except ValueError:
+                        pass
+                groups[status].append(identifier)
+            assessments[candidate] = groups
+            if cves and not groups["unknown"] and not groups["remaining"]:
+                safe.append((parsed, candidate))
+        min_safe_version = min(safe)[1] if safe else None
 
         # Determine urgency
-        urgency = 'LOW'
-        if any((c.get('cvss_score', 0) or 0) >= 9.0 for c in cves):
-            urgency = 'CRITICAL'
-        elif any((c.get('cvss_score', 0) or 0) >= 7.0 for c in cves):
-            urgency = 'HIGH'
-        elif any((c.get('cvss_score', 0) or 0) >= 4.0 for c in cves):
-            urgency = 'MEDIUM'
+        urgency = next((label for label in ("CRITICAL", "HIGH", "MEDIUM", "LOW") if label in labels),
+                       "UNKNOWN" if "UNKNOWN" in labels else "LOW")
 
         return {
             'minimum_safe_version': min_safe_version,
+            'candidate_assessments': assessments,
             'latest_version': latest_version,
             'urgency': urgency,
             'critical_high_count': len(critical_high_cves)
@@ -1713,13 +1673,15 @@ class CVEScanner:
 
         # Parse dependencies
         dependencies = parser.parse(file_path)
-        osv_prefetch = self._prefetch_osv_for_dependencies(dependencies, ecosystem)
+        osv_prefetch = self._prefetch_osv_for_dependencies([d for d in dependencies if d.get("version")], ecosystem)
 
         results = []
         failed_packages = []
 
         for dep in dependencies:
             try:
+                if not dep.get("version"):
+                    raise ValueError(f"Installed version unresolved for {dep['name']} ({dep.get('constraint') or '*'})")
                 dep_ecosystem = dep.get('ecosystem', ecosystem)
                 dep_key = self._dependency_key(dep['name'], dep['version'], dep_ecosystem)
                 prefetched_osv_cves = osv_prefetch.get(dep_key) if dep_key in osv_prefetch else None
@@ -1731,6 +1693,8 @@ class CVEScanner:
                     prefetched_osv_cves=prefetched_osv_cves,
                 )
                 result['dependency_file'] = file_path
+                result['constraint'] = dep.get('constraint')
+                result['version_source'] = dep.get('version_source') or filename
                 results.append(result)
 
                 # Track if package had errors
@@ -1742,8 +1706,13 @@ class CVEScanner:
                 results.append({
                     'name': dep['name'],
                     'current_version': dep['version'],
+                    'constraint': dep.get('constraint'),
+                    'version_source': None,
                     'dependency_file': file_path,
-                    'total_cves': 0,
+                    'total_cves': None,
+                    'scan_status': 'failed',
+                    'source_status': {},
+                    'upgrade_recommendation': {'urgency': None},
                     'severity_summary': {'CRITICAL': 0, 'HIGH': 0, 'MEDIUM': 0, 'LOW': 0, 'NONE': 0},
                     'vulnerabilities': [],
                     'errors': [str(e)]
@@ -1763,118 +1732,8 @@ class CVEScanner:
 
 
 def main():
-    """Main entry point"""
-    parser = argparse.ArgumentParser(
-        prog='cve-scanner',
-        description='CVE Scanner - Open Source Vulnerability Analyzer',
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog="""
-Examples:
-  cve-scanner "log4j-core" "2.14.0"
-  cve-scanner "openssl" "1.1.1k" --severity HIGH,CRITICAL
-  cve-scanner --file package.json --output excel
-  cve-scanner --file requirements.txt --severity CRITICAL
-  cve-scanner "react" "18.0.0" --quiet --output json
-        """
-    )
-
-    parser.add_argument('package', nargs='?', help='Package name')
-    parser.add_argument('version', nargs='?', help='Current version')
-    parser.add_argument('--file', '-f', help='Dependency file to scan')
-    parser.add_argument('--ecosystem', '-e', help='Package ecosystem (npm, PyPI, Maven, etc.)')
-    parser.add_argument('--severity', '-s', help='Severity filter (comma-separated: CRITICAL,HIGH,MEDIUM,LOW)')
-    parser.add_argument('--output', '-o', default='markdown',
-                        choices=['markdown', 'excel', 'json', 'csv', 'sarif'],
-                        help='Output format (default: markdown)')
-    parser.add_argument('--quiet', '-q', action='store_true',
-                        help='Suppress warning messages (only output results)')
-    parser.add_argument('--no-cache', action='store_true', help='Disable caching')
-    parser.add_argument('--max-retries', type=int, default=3,
-                        help='Maximum number of retries for API calls (default: 3)')
-    parser.add_argument('--nvd-key', help='NVD API key')
-    parser.add_argument('--github-token', help='GitHub token')
-    parser.add_argument('--ignore-file',
-                        help='Line-based suppression file. Supports CVE/GHSA/OSV IDs or package:ID entries.')
-    parser.add_argument('--fail-on',
-                        choices=['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'],
-                        help='Exit with code 2 if any unsuppressed vulnerability meets or exceeds this severity.')
-
-    args = parser.parse_args()
-
-    # Validate arguments
-    if not args.package and not args.file:
-        parser.error('Either package name or --file must be specified')
-
-    if args.package and not args.version:
-        parser.error('Version must be specified when scanning a package')
-
-    # Parse severity filter
-    severity_filter = None
-    if args.severity:
-        severity_filter = [s.strip().upper() for s in args.severity.split(',')]
-
-    # Initialize scanner
-    api_keys = {}
-    if args.nvd_key:
-        api_keys['nvd'] = args.nvd_key
-    if args.github_token:
-        api_keys['github'] = args.github_token
-
-    scanner = CVEScanner(
-        cache_enabled=not args.no_cache,
-        api_keys=api_keys,
-        quiet=args.quiet,
-        max_retries=args.max_retries
-    )
-
-    # Scan
-    try:
-        if args.file:
-            if not args.quiet:
-                print(f"Scanning file: {args.file}", file=sys.stderr)
-            results = scanner.scan_file(args.file, severity_filter)
-        else:
-            if not args.quiet:
-                print(f"Scanning package: {args.package}@{args.version}", file=sys.stderr)
-            result = scanner.scan_package(args.package, args.version, args.ecosystem, severity_filter)
-            results = [result]
-
-        if args.ignore_file:
-            results = scanner.apply_ignore_file(results, args.ignore_file)
-
-        # Generate report - output ONLY to stdout
-        generator = ReportGenerator()
-
-        if args.output == 'markdown':
-            output = generator.generate_markdown(results)
-        elif args.output == 'json':
-            output = generator.generate_json(results)
-        elif args.output == 'excel':
-            output_file = generator.generate_excel(results)
-            output = json.dumps({'file': output_file, 'message': f"Report saved to: {output_file}"})
-        elif args.output == 'csv':
-            output = generator.generate_csv_string(results)
-        elif args.output == 'sarif':
-            output = generator.generate_sarif(results)
-        else:
-            output = generator.generate_markdown(results)
-
-        # Output ONLY to stdout (for reliable JSON parsing)
-        print(output)
-
-        policy_failures = scanner.policy_failures(results, args.fail_on)
-        if policy_failures:
-            if not args.quiet:
-                print(
-                    f"[ERROR] Policy failure: {len(policy_failures)} vulnerabilities meet --fail-on {args.fail_on}",
-                    file=sys.stderr,
-                )
-            sys.exit(2)
-
-    except Exception as e:
-        # Errors to stderr
-        print(f"Error: {e}", file=sys.stderr)
-        sys.exit(1)
+    from open_cve_scanner.cli import legacy_main
+    return legacy_main()
 
 
 if __name__ == '__main__':

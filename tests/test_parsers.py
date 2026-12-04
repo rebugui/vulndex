@@ -4,7 +4,7 @@ import json
 import os
 import pytest
 
-from parsers import (
+from scripts.parsers import (
     PackageJsonParser,
     PackageLockParser,
     RequirementsTxtParser,
@@ -47,10 +47,8 @@ class TestPackageJsonParser:
             "dependencies": {"pkg1": "^1.2.3", "pkg2": "~2.0.0", "pkg3": ">=3.0.0"}
         }))
         deps = PackageJsonParser().parse(path)
-        versions = {d['name']: d['version'] for d in deps}
-        assert versions['pkg1'] == '1.2.3'
-        assert versions['pkg2'] == '2.0.0'
-        assert versions['pkg3'] == '3.0.0'
+        assert all(d['version'] is None for d in deps)
+        assert [d['constraint'] for d in deps] == ['^1.2.3', '~2.0.0', '>=3.0.0']
 
     def test_git_url_skipped(self):
         path = _write_fixture('test_git.json', json.dumps({
@@ -116,8 +114,8 @@ class TestRequirementsTxtParser:
         path = _write_fixture('test_ver_req.txt', content)
         deps = RequirementsTxtParser().parse(path)
         versions = {d['name']: d['version'] for d in deps}
-        assert 'post' not in versions['my-pkg']
-        assert 'dev' not in versions['other-pkg']
+        assert versions['my-pkg'] == '1.0.0.post1'
+        assert versions['other-pkg'] == '2.0.0.dev3'
 
 
 class TestPipfileLockParser:

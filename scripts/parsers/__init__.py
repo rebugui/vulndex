@@ -6,6 +6,9 @@ Dependency File Parsers
 import json
 import re
 import os
+from pathlib import Path
+from semantic_version import NpmSpec, Version as SemVer
+from packaging.requirements import Requirement, InvalidRequirement
 from typing import Dict, List, Optional
 from abc import ABC, abstractmethod
 
@@ -39,51 +42,37 @@ class PackageJsonParser(BaseParser):
         content = self._read_file(file_path)
         data = json.loads(content)
         
+        lock_path = Path(file_path).with_name("package-lock.json")
+        lock = json.loads(lock_path.read_text(encoding="utf-8")) if lock_path.is_file() else {}
         dependencies = []
-        
-        # Regular dependencies
-        for name, version in data.get('dependencies', {}).items():
-            version = self._clean_version(version)
-            if version:
-                dependencies.append({
-                    'name': name,
-                    'version': version,
-                    'ecosystem': 'npm'
-                })
-        
-        # Dev dependencies
-        for name, version in data.get('devDependencies', {}).items():
-            version = self._clean_version(version)
-            if version:
-                dependencies.append({
-                    'name': name,
-                    'version': version,
-                    'ecosystem': 'npm',
-                    'dev': True
-                })
-        
+        for section in ("dependencies", "devDependencies"):
+            for name, constraint in data.get(section, {}).items():
+                if constraint.startswith(("git", "file:", "http")):
+                    continue
+                entry = (lock.get("packages", {}).get("node_modules/" + name, {})
+                         if "packages" in lock else lock.get("dependencies", {}).get(name, {}))
+                version = entry.get("version")
+                target = entry.get("name") or name
+                requested = constraint
+                if constraint.startswith("npm:"):
+                    alias = constraint[4:]
+                    pos = alias.rfind("@")
+                    target, requested = (alias[:pos], alias[pos + 1:]) if pos > 0 else (alias, "*")
+                if version:
+                    try:
+                        if SemVer(version) not in NpmSpec(requested):
+                            version = None
+                    except ValueError:
+                        version = None
+                source = "package-lock.json" if version else "package.json"
+                if not version and re.fullmatch(r"\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?", requested):
+                    version = requested
+                dep = dict(name=target, version=version, ecosystem="npm", constraint=constraint,
+                           version_source=source if version else None)
+                if section == "devDependencies":
+                    dep["dev"] = True
+                dependencies.append(dep)
         return dependencies
-    
-    def _clean_version(self, version: str) -> Optional[str]:
-        """Clean version string from npm format"""
-        if not version:
-            return None
-        
-        # Remove prefixes like ^, ~, >=, etc.
-        version = re.sub(r'^[\^~>=<]+', '', version)
-        
-        # Handle git URLs and file paths
-        if version.startswith('git') or version.startswith('file:') or version.startswith('http'):
-            return None
-        
-        # Handle npm aliases
-        if version.startswith('npm:'):
-            match = re.search(r'@?(\d+\.\d+\.\d+)', version)
-            if match:
-                return match.group(1)
-            return None
-        
-        return version
 
 
 class PackageLockParser(BaseParser):
@@ -98,8 +87,9 @@ class PackageLockParser(BaseParser):
         # Lockfile version 2+ uses 'packages'
         if 'packages' in data:
             for name, info in data.get('packages', {}).items():
-                if name.startswith('node_modules/'):
-                    name = name[13:]  # Remove 'node_modules/' prefix
+                if not name.startswith('node_modules/'):
+                    continue
+                name = info.get('name') or name.rsplit('node_modules/', 1)[-1]
                 
                 version = info.get('version')
                 if version:
@@ -141,25 +131,15 @@ class RequirementsTxtParser(BaseParser):
             if line.startswith('-'):
                 continue
             
-            # Parse package and version
-            match = re.match(r'^([a-zA-Z0-9_-]+)\s*([=<>!~]+)\s*([^\s;#]+)', line)
-            if match:
-                name = match.group(1)
-                operator = match.group(2)
-                version = match.group(3)
-                
-                # Clean version
-                version = re.sub(r'\.post\d+', '', version)
-                version = re.sub(r'\.dev\d+', '', version)
-                
-                # For range operators, take the lower bound
-                if operator in ('>=', '>', '~=', '=='):
-                    dependencies.append({
-                        'name': name,
-                        'version': version,
-                        'ecosystem': 'PyPI'
-                    })
-        
+            try:
+                req = Requirement(line.split(" #", 1)[0])
+            except InvalidRequirement:
+                continue
+            specs = list(req.specifier)
+            pinned = len(specs) == 1 and specs[0].operator in ("==", "===") and "*" not in specs[0].version
+            dependencies.append(dict(name=req.name, version=specs[0].version if pinned else None,
+                                     constraint=str(req.specifier), ecosystem="PyPI",
+                                     version_source="requirements.txt" if pinned else None))
         return dependencies
 
 

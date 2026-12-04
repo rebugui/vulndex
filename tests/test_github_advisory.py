@@ -3,7 +3,7 @@
 import pytest
 from unittest.mock import patch, MagicMock
 
-from cve_sources.github_advisory import GitHubAdvisoryClient
+from scripts.cve_sources.github_advisory import GitHubAdvisoryClient
 
 
 # ---------------------------------------------------------------------------

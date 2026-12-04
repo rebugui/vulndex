@@ -1,7 +1,7 @@
 """Tests for VersionRangeConflictResolver."""
 
 import pytest
-from version_range_resolver import VersionRangeConflictResolver
+from scripts.utils.version_range_resolver import VersionRangeConflictResolver
 
 
 @pytest.fixture

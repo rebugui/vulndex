@@ -176,6 +176,8 @@ class OSVClient:
             source_name=self.SOURCE_NAME
         )
 
+        if data is None and getattr(self, "raise_on_failure", False):
+            raise RuntimeError(f"{self.SOURCE_NAME} request failed after retries")
         if data:
             return data.get('vulns', [])
         return []
@@ -254,9 +256,13 @@ class OSVClient:
             source_name=self.SOURCE_NAME
         )
 
+        if data is None and getattr(self, "raise_on_failure", False):
+            raise RuntimeError(f"{self.SOURCE_NAME} request failed after retries")
         if data is None:
             return [[] for _ in queries]
 
+        if getattr(self, "raise_on_failure", False) and len(data.get("results", [])) != len(queries):
+            raise ValueError("Incomplete OSV batch response")
         grouped = []
         for result in data.get('results', []):
             grouped.append(self._parse_vulnerabilities(result.get('vulns', [])))
@@ -335,18 +341,9 @@ class OSVClient:
             if severity.get('type') == 'CVSS_V3':
                 cvss_vector = severity.get('score')
                 cvss_score = self._extract_cvss_score(cvss_vector)
-            elif severity.get('type') == 'CVSS_V2' and not cvss_score:
+            elif severity.get('type') == 'CVSS_V2' and cvss_score is None:
                 cvss_vector = severity.get('score')
                 cvss_score = self._extract_cvss_score(cvss_vector)
-
-        # Fallback: use severity string from database_specific when CVSS vector is missing/unparseable
-        if cvss_score is None:
-            db_sev = vuln.get('database_specific', {}).get('severity', '')
-            if db_sev:
-                _severity_map = {
-                    'CRITICAL': 9.5, 'HIGH': 7.5, 'MODERATE': 5.5, 'MEDIUM': 5.5, 'LOW': 2.0
-                }
-                cvss_score = _severity_map.get(db_sev.upper())
 
         # Get description
         summary = vuln.get('summary', '')
@@ -396,6 +393,7 @@ class OSVClient:
             'ghsa_id': ghsa_id,
             'aliases': vuln.get('aliases', []),
             'cvss_score': cvss_score,
+            'severity': vuln.get('database_specific', {}).get('severity'),
             'cvss_vector': cvss_vector,
             'description': description,
             'affected_versions': ' | '.join(affected_versions) if affected_versions else None,
@@ -473,6 +471,8 @@ class OSVClient:
             source_name=self.SOURCE_NAME
         )
 
+        if getattr(self, "raise_on_failure", False) and (data1 is None or data2 is None):
+            raise RuntimeError("OSV TensorFlow request failed after retries")
         if data2:
             vulns2 = data2.get('vulns', [])
             # 중복 제거
@@ -586,40 +586,7 @@ class OSVClient:
             if calculated is not None:
                 return calculated
 
-        # --- Heuristic fallback: estimate from vector components ---
-        # Maps high/critical components → severity bucket → approximate score
-        try:
-            upper = cvss_vector.upper()
-            # Check Confidentiality, Integrity, Availability impact
-            impacts = []
-            for part in upper.split('/'):
-                if part.startswith(('C:', 'I:', 'A:')):
-                    impacts.append(part.split(':')[1])
-
-            high_impact = impacts.count('H')
-            none_impact = impacts.count('N')
-
-            # Check Privileges Required and User Interaction
-            pr_none = '/PR:N/' in upper
-            ui_none = '/UI:N/' in upper
-            av_network = '/AV:N/' in upper
-
-            if high_impact >= 2 and av_network and pr_none and ui_none:
-                return 9.8
-            elif high_impact >= 2 and av_network and pr_none:
-                return 8.8
-            elif high_impact >= 2 and av_network:
-                return 8.0
-            elif high_impact >= 1 and av_network and pr_none:
-                return 7.5
-            elif high_impact >= 1:
-                return 6.5
-            elif none_impact == 3:
-                return 5.0
-            else:
-                return 5.0
-        except Exception:
-            return None
+        return None
 
     def _calculate_cvss3_score(self, cvss_vector: str) -> Optional[float]:
         """Calculate CVSS v3.x base score without an optional dependency."""

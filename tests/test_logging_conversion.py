@@ -9,7 +9,7 @@ from unittest.mock import patch, MagicMock, call
 import pytest
 import requests
 
-from cve_sources.retry_utils import retry_request
+from scripts.cve_sources.retry_utils import retry_request
 
 
 class TestRetryRequestLogging:
