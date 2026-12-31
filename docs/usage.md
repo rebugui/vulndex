@@ -27,7 +27,7 @@ vulndex scan --file requirements.txt --output excel       # 의존성 파일
 | `--severity`, `-s` | 심각도 필터 (CRITICAL,HIGH,MEDIUM,LOW) | 전체 |
 | `--output`, `-o` | 출력 형식 (terminal, markdown, excel, json, csv, sarif) | 대화형 terminal, 그 외 markdown |
 | `--summary` | JSON에 상태, ID, 심각도, 수정 버전만 출력 (`--output json`과 함께 사용) | - |
-| `--priority` | 발견한 CVE에 CISA KEV(실제 악용 확인)와 EPSS(30일 안의 악용 가능성 추정)를 표시하고 KEV 항목을 앞에 둠. 판정과 종료 코드는 바뀌지 않음 | 끔 |
+| `--priority` | 발견한 CVE에 CISA KEV(실제 악용 확인)와 EPSS(30일 안의 악용 가능성 추정)를 표시하고 KEV 항목을 앞에 둠. KEV와 EPSS 값은 터미널, Markdown, JSON에만 표시. 판정과 종료 코드는 바뀌지 않음 | 끔 |
 | `--cross-check github` | GitHub Advisory도 반드시 조회. 실패하면 `partial` | 토큰이 있을 때만 선택 조회 |
 | `--offline` | 내려받은 데이터베이스만 사용 | - |
 | `--max-db-age` | `--offline`에서 허용할 최대 경과 일수 | 5 |
@@ -110,7 +110,7 @@ OSV는 GitHub Advisory의 검토된 권고를 포함합니다. 필수 출처를 
 
 ## 환경 변수
 
-API 키가 없어도 모든 기능을 사용할 수 있습니다. 키는 환경 변수에서 자동으로 읽습니다.
+취약점 검사에는 API 키가 필요하지 않습니다. `--llm-ecosystem`만 별도의 언어 모델 설정이 필요합니다. 키는 환경 변수에서 자동으로 읽습니다.
 
 | 변수 | 용도 |
 | --- | --- |
@@ -142,9 +142,17 @@ export CVE_SCANNER_LLM_CACHE_FILE="$HOME/.cache/open-cve-scanner/ecosystem_cache
 
 ```bash
 command -v vulndex cvelens cve-scanner   # 설치 위치 확인
-pipx list                                # uv를 썼다면 uv tool list
+
+# pipx로 설치했을 때
+pipx list
 pipx uninstall vulndex                   # 또는 pipx uninstall open-cve-scanner
 pipx install vulndex
+
+# uv로 설치했을 때
+uv tool list
+uv tool uninstall vulndex                # 또는 uv tool uninstall open-cve-scanner
+uv tool install vulndex
+
 vulndex --version
 ```
 
