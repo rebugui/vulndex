@@ -18,13 +18,17 @@ from scripts.parsers import (
     parse_file,
 )
 
-FIXTURES_DIR = os.path.join(os.path.dirname(__file__), 'fixtures')
+FOLDER = ''
+
+
+@pytest.fixture(autouse=True)
+def folder(monkeypatch, tmp_path):
+    monkeypatch.setattr(f'{__name__}.FOLDER', str(tmp_path))
 
 
 def _write_fixture(filename, content):
-    """Write a fixture file and return its path."""
-    path = os.path.join(FIXTURES_DIR, filename)
-    os.makedirs(FIXTURES_DIR, exist_ok=True)
+    """Write an input file for this test and return its path."""
+    path = os.path.join(FOLDER, filename)
     with open(path, 'w', encoding='utf-8') as f:
         f.write(content)
     return path

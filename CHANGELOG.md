@@ -10,6 +10,11 @@
 - **Ctrl+C:** 응답을 기다리는 중에도 한 번에 끝납니다. `db update`는 받다 만 파일을 지우고 종료 코드 130을 반환합니다.
 - `head`처럼 먼저 끝나는 명령에 결과를 넘겨도 오류 추적 기록이 나오지 않습니다.
 
+### 정리
+
+- 새 엔진이 사용하지 않는 옛 구현을 배포본에서 뺐습니다: `scripts.cve_sources`와, `report_generator`·`llm_ecosystem_detector`를 제외한 `scripts.utils`의 모듈. `open_cve_scanner.cli`, `open_cve_scanner.terminal`, `scripts.cve_scanner`, `scripts.parsers`는 1.x 동안 계속 사용할 수 있습니다.
+- 사용하지 않는 의존성 `semver`와 `python-dateutil`을 뺐습니다.
+
 ## 1.2.0 (2026-12-31)
 
 ### 판정이 달라집니다
