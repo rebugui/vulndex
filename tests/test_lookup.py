@@ -844,6 +844,7 @@ class TestCommunitySources:
             ('>=2.0.0 <2.3.0', 'not_affected'),
             ('2.0.0 - 2.3.0', 'affected'),
             ('2.0.0 - 2.2', 'undetermined'),
+            ('<2.3.0,<3.0.0', 'not_affected'),
             ('>=2.0.0,<=dev-main', 'undetermined'),
         ],
     )
@@ -851,6 +852,16 @@ class TestCommunitySources:
         http = FakeHttp(osv=osv_server({}), packagist=self.packagist(self.php(affected)))
         result = scan(http, 'demo/x', '2.3.0', 'packagist')
         assert (result['scan_status'], TestSoftware.one(result)) == ('complete', expected)
+
+    @pytest.mark.parametrize(
+        'version, expected', [('2.0.0-RC1', 'affected'), ('2.3.1-RC1', 'not_affected'), ('2.3.0', 'affected')]
+    )
+    def test_prereleases_belong_to_their_release(self, version, expected):
+        """The same answers as Composer\\Semver::satisfies."""
+        http = FakeHttp(osv=osv_server({}), packagist=self.packagist(self.php('>=2.0.0,<2.3.1')))
+        result = scan(http, 'demo/x', version, 'packagist')
+        assert TestSoftware.one(result) == expected
+        assert all(v['fixed_version'] == '2.3.1' for v in result['vulnerabilities'])
 
     def test_packagist_joins_the_osv_record(self):
         record = osv_record('GHSA-aaaa-bbbb-cccc', 'demo/x', 'Packagist', aliases=['CVE-2050-0001'])

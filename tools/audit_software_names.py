@@ -52,6 +52,10 @@ def unknown_names(cves: Iterable[dict], since: str) -> dict[str, collections.Cou
         affected = ((cve.get('containers') or {}).get('cna') or {}).get('affected') or []
         for vendor, product in {(str(a.get('vendor')).lower(), str(a.get('product')).lower()) for a in affected}:
             for name, wanted in terms.items():
+                # '.NET {release} runtime' stands for every release line.
+                patterns = [re.escape(p).replace(r'\{release\}', r'\d+\.\d+') for p in PRODUCTS[name].cve_products]
+                if any(re.fullmatch(pattern, f'{vendor}/{product}') for pattern in patterns):
+                    continue
                 known = [pair.rsplit('/', 1) for pair in PRODUCTS[name].cve_products]
                 # "sonatype/nexus repository 3" next to the known "sonatype/nexus repository"
                 longer = any(vendor == v and product.startswith(f'{p} ') for v, p in known)

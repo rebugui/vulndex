@@ -8,7 +8,7 @@ import io
 import re
 import tarfile
 from collections.abc import Iterable, Sequence
-from typing import Any, NamedTuple, Optional
+from typing import Any, Callable, NamedTuple, Optional
 
 from .. import cvss
 from ..cache import DAY, HOUR
@@ -138,18 +138,43 @@ class PackagistSource(_Source):
 
 
 def _composer_span(text: str) -> Span:
+    """One alternative of a Composer constraint. ValueError when it uses another notation."""
     text = text.strip()
     if text == '*':
         return Span()
-    between = re.fullmatch(r'(\S+)\s+-\s+(\d+\.\d+\.\d+\S*)', text)
-    if between:
-        return Span(*between.groups(), upper_inclusive=True)
+    text = re.sub(r'^(\S+)\s+-\s+(\d+\.\d+\.\d+\S*)$', r'>=\1,<=\2', text)
     text = re.sub(r'(?<=[^<>=,\s])\s+(?=[<>=])', ',', text)  # a space also joins conditions
-    return parse_conditions(text if text[:1] in '<>=' else f'={text}')
+    if text[:1] not in '<>=':
+        text = f'={text}'
+    return _strictest([_with_prereleases(parse_conditions(part)) for part in text.split(',')], parser_for('Packagist'))
+
+
+def _with_prereleases(span: Span) -> Span:
+    """Composer reads "<2.0" as "<2.0-dev" and ">=2.0" as ">=2.0-dev": 2.0-RC1 already belongs to 2.0."""
+    if span.lower == span.upper:
+        return span
+    lower = f'{span.lower}-dev' if span.lower_inclusive and _is_stable(span.lower) else span.lower
+    upper = f'{span.upper}-dev' if not span.upper_inclusive and _is_stable(span.upper) else span.upper
+    return span._replace(lower=lower, upper=upper)
+
+
+def _strictest(conditions: Sequence[Span], parse: Callable[[str], Any]) -> Span:
+    """All conditions apply together."""
+    span = Span()
+    for condition in conditions:
+        if condition.lower and (span.lower is None or parse(condition.lower) >= parse(span.lower)):
+            span = span._replace(lower=condition.lower, lower_inclusive=condition.lower_inclusive)
+        if condition.upper and (span.upper is None or parse(condition.upper) <= parse(span.upper)):
+            span = span._replace(upper=condition.upper, upper_inclusive=condition.upper_inclusive)
+    return span
+
+
+def _is_stable(version: Optional[str]) -> bool:
+    return bool(re.fullmatch(r'v?[\d.]+', version or ''))
 
 
 def _fix(span: Span) -> Optional[str]:
-    return span.upper if span.upper and not span.upper_inclusive else None
+    return re.sub('-dev$', '', span.upper) if span.upper and not span.upper_inclusive else None
 
 
 def _evaluation(source: str, identifier: str, verdict: Verdict, shown: str) -> Evaluation:
@@ -196,8 +221,8 @@ def _scalar(text: str) -> str:
 
 
 def ruby_spans(requirement: str) -> Span:
-    """'~> 5.2.4, >= 5.2.4.3' -> Span. The conditions apply together; the strictest lower bound counts."""
-    parse, span = parser_for('RubyGems'), Span()
+    """'~> 5.2.4, >= 5.2.4.3' -> Span."""
+    conditions = []
     for part in requirement.split(','):
         text = part.strip()
         pessimistic = re.fullmatch(r'~>\s*(\S+)', text)
@@ -208,14 +233,10 @@ def ruby_spans(requirement: str) -> Span:
                 raise ValueError(f'unreadable requirement: {text!r}')
             parts = numbers.group().split('.')
             kept = parts[:-1] or parts
-            condition = Span(value, '.'.join([*kept[:-1], str(int(kept[-1]) + 1)]) + '.a')
+            conditions.append(Span(value, '.'.join([*kept[:-1], str(int(kept[-1]) + 1)]) + '.a'))
         else:
-            condition = parse_conditions(text if re.match('[<>=]', text) else f'= {text}')
-        if condition.lower and (span.lower is None or parse(condition.lower) >= parse(span.lower)):
-            span = span._replace(lower=condition.lower, lower_inclusive=condition.lower_inclusive)
-        if condition.upper and (span.upper is None or parse(condition.upper) <= parse(span.upper)):
-            span = span._replace(upper=condition.upper, upper_inclusive=condition.upper_inclusive)
-    return span
+            conditions.append(parse_conditions(text if re.match('[<>=]', text) else f'= {text}'))
+    return _strictest(conditions, parser_for('RubyGems'))
 
 
 class RubySecSource(_Source):
