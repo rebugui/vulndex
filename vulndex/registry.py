@@ -127,9 +127,9 @@ class Registry:
         folder = {1: '1', 2: '2', 3: f'3/{lower[0]}'}.get(len(lower), f'{lower[:2]}/{lower[2:4]}')
         lines = self._json(f'https://index.crates.io/{folder}/{lower}', binary=True).decode('utf-8').splitlines()
         releases = [json.loads(line) for line in lines if line.strip()]
-        usable = [r['vers'] for r in releases if not r.get('yanked')] or [r['vers'] for r in releases]
+        usable = [r['vers'] for r in releases if not r.get('yanked')]
         stable = [v for v in usable if '-' not in v.split('+')[0]]
-        latest = max(stable or usable, key=parser_for('crates.io'))
+        latest = max(stable or usable, key=parser_for('crates.io'), default=None)
         return Release(any(r['vers'] == version for r in releases), latest)
 
     def _rubygems(self, name: str, version: str) -> Release:

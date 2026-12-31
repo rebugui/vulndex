@@ -56,9 +56,11 @@ def _mapping(value) -> dict:
 def _section(data: dict, name: str) -> dict:
     """A part of the file that lists dependencies. Reading a wrong type as empty would hide them."""
     value = data.get(name)
-    if value and not isinstance(value, dict):
+    if value is None or value == []:
+        return {}  # nothing is listed
+    if not isinstance(value, dict):
         raise ValueError(f'"{name}" is not an object')
-    return value or {}
+    return value
 
 
 def _component(ecosystem: str, name: str, version: str, location: str, **extra) -> Component:
@@ -112,7 +114,7 @@ def _npm_entry(name: str, version: Optional[str], source: str, location: str, de
 
 def read_package_lock(path: Path) -> Iterator[Entry]:
     data = _json(path)
-    if 'packages' in data:
+    if _section(data, 'packages'):
         for key, info in _section(data, 'packages').items():
             if not key:
                 continue  # the project itself
@@ -375,7 +377,9 @@ def read_pom(path: Path) -> Iterator[Entry]:
         if value_of(element, 'scope') != 'import':
             managed[value_of(element, 'groupId'), value_of(element, 'artifactId')] = value_of(element, 'version')
 
-    modules = [(e.text or '').strip() for e in project.iter('module')]
+    # Not every <module>: the settings of a plugin can contain them too.
+    listed = project.findall('modules/module') + project.findall('profiles/profile/modules/module')
+    modules = [(e.text or '').strip() for e in listed]
     if modules:
         yield _uncovered('modules_not_scanned', None, ', '.join(dict.fromkeys(modules)), path.name)
 

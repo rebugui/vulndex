@@ -369,6 +369,7 @@ def test_file_without_dependencies_says_so(tmp_path, capsys):
         ('package.json', {'dependencies': ['lodash@4.17.15']}, 'dependencies'),
         ('package-lock.json', {'lockfileVersion': 3, 'packages': [1]}, 'packages'),
         ('package-lock.json', {'lockfileVersion': 1, 'dependencies': 'x'}, 'dependencies'),
+        ('package.json', {'dependencies': False}, 'dependencies'),
         ('Pipfile.lock', {'default': ['requests']}, 'default'),
     ],
 )
@@ -378,6 +379,21 @@ def test_wrong_type_is_an_error_and_not_an_empty_list(tmp_path, capsys, name, co
     with pytest.raises(SystemExit) as stopped:
         run(['--file', str(tmp_path / name), '--output', 'json'], 'vulndex scan')
     assert stopped.value.code == 1
+
+
+@pytest.mark.parametrize('empty', [None, [], {}])
+def test_empty_packages_do_not_hide_the_older_list(tmp_path, empty):
+    lock = {'lockfileVersion': 2, 'packages': empty, 'dependencies': {'a': {'version': '1.2.3'}}}
+    assert found(parse(tmp_path, 'package-lock.json', lock)) == [('a', '1.2.3')]
+
+
+def test_modules_in_plugin_settings_are_not_maven_modules(tmp_path):
+    settings = '<configuration><modules><module>com.example.App</module></modules></configuration>'
+    build = f'<build><plugins><plugin>{settings}</plugin></plugins></build>'
+    assert parse(tmp_path, 'pom.xml', f'<project>{build}</project>').issues == ()
+    profile = '<profiles><profile><modules><module>extra</module></modules></profile></profiles>'
+    [issue] = parse(tmp_path, 'pom.xml', f'<project>{build}{profile}</project>').issues
+    assert (issue.code, issue.declared) == ('modules_not_scanned', 'extra')
 
 
 def test_includes_that_pip_would_reject(tmp_path):

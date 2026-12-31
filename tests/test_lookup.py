@@ -138,6 +138,10 @@ class TestIdentity:
         assert release == (True, '1.0.10')
         assert http.requests[0][1] == f'https://index.crates.io/{path}'
 
+        index = json.dumps({'name': name, 'vers': '1.0.0', 'yanked': True})
+        release = Registry(http, NoCache()).lookup('crates.io', name, '1.0.0').release
+        assert release == (True, None)
+
     def test_similar_names_do_not_choose_an_ecosystem(self):
         versions = {'versions': {'1.0.0': {}}, 'dist-tags': {'latest': '1.0.0'}}
 
