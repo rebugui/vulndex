@@ -86,4 +86,7 @@ jobs:
         run: |
           vulndex scan '한글' 1.0 -e npm --offline -o json > five.json
           python tests/packaging/saved_report.py five.json
-          exit 0
+          # The way the README recommends for this shell.
+          cmd /c "vulndex scan 한글 1.0 -e npm --offline -o json > cmd.json"
+          python tests/packaging/saved_report.py cmd.json --must-be-utf8
+          exit $LASTEXITCODE
