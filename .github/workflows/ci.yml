@@ -88,7 +88,7 @@ jobs:
         run: |
           vulndex scan "$env:NAME" 1.0 -e npm --offline -o json > five.json
           python tests/packaging/saved_report.py five.json
-          # The way the README recommends for this shell.
+          # The way docs/usage.md recommends for this shell.
           cmd /c "vulndex scan %NAME% 1.0 -e npm --offline -o json > cmd.json"
           python tests/packaging/saved_report.py cmd.json --must-be-utf8
           exit $LASTEXITCODE

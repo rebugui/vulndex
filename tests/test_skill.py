@@ -143,14 +143,16 @@ def test_no_direct_api_code_or_personal_paths():
     assert not re.search(r'curl |requests\.(get|post)|https?://(api|services)\.|/Users/|/home/', SKILL)
 
 
-@pytest.mark.parametrize('name', ['README.md', 'CHANGELOG.md'])
+@pytest.mark.parametrize('name', ['README.md', 'CHANGELOG.md', 'docs/usage.md'])
 def test_document_links(name):
     text = (ROOT / name).read_text(encoding='utf-8')
     for target in re.findall(r'\]\(([^)\s]+)\)|href="([^"]+)"', text):
         path, _, anchor = (target[0] or target[1]).partition('#')
+        path = path.replace('https://github.com/rebugui/vulndex/blob/main/', '/')
         if '://' in path:
             continue
-        document = ROOT / (path or name)
+        assert name != 'README.md' or path.startswith('/') or not path, 'PyPI cannot resolve a relative link'
+        document = ROOT / path[1:] if path.startswith('/') else (ROOT / name).parent / (path or Path(name).name)
         assert document.exists(), path
         if anchor:
             titles = re.findall(r'^#+ (.+)$', document.read_text(encoding='utf-8'), re.M)
