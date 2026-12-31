@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parents[2]
 OLD_NAME = '28a87b5'  # the last commit published as open-cve-scanner
 VERSIONS = ('99.0.1', '99.0.2', '99.0.3')  # above anything on PyPI
 SUFFIX = '.exe' if os.name == 'nt' else ''
+PYTHON = os.environ.get('INSTALL_PYTHON') or sys.executable  # pipx refuses one that others can overwrite
 
 
 def run(*command, check=True, **options):
@@ -75,7 +76,7 @@ class Tool:
             **os.environ,
             'PIPX_HOME': str(folder / 'pipx'),
             'PIPX_BIN_DIR': str(self.bin),
-            'PIPX_DEFAULT_PYTHON': sys.executable,
+            'PIPX_DEFAULT_PYTHON': PYTHON,
             'PIP_INDEX_URL': index.url,
             'PIP_EXTRA_INDEX_URL': pypi,
             'PIP_NO_CACHE_DIR': '1',
@@ -84,7 +85,7 @@ class Tool:
             'UV_INDEX': index.url,
             'UV_DEFAULT_INDEX': pypi,
             'UV_NO_CACHE': '1',
-            'UV_PYTHON': sys.executable,
+            'UV_PYTHON': PYTHON,
             'VULNDEX_CACHE_DIR': str(folder / 'cache'),
         }
 
