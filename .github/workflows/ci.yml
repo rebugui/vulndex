@@ -46,3 +46,42 @@ jobs:
           vulndex --version
           cvelens --version
           cve-scanner --help
+
+  install:
+    # Install, update, recover and remove with pipx and uv, and check what the shells save.
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the test also installs an old commit
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - run: python -m pip install pipx uv
+
+      - run: python tests/packaging/install_cycle.py
+
+      - name: Save a report with PowerShell 7
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          python -m pip install .
+          vulndex scan '한글' 1.0 -e npm --offline -o json > seven.json
+          python tests/packaging/saved_report.py seven.json --must-be-utf8
+          vulndex scan '한글' 1.0 -e npm --offline -o csv > seven.csv
+          python tests/packaging/saved_report.py seven.csv --must-be-utf8
+
+      - name: Save a report with Windows PowerShell 5.1
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          vulndex scan '한글' 1.0 -e npm --offline -o json > five.json
+          python tests/packaging/saved_report.py five.json
+          exit 0
