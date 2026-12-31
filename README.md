@@ -31,10 +31,10 @@
 
 ## 빠른 시작
 
-저장소 루트에서 설치한 뒤 실행하세요.
+Python 3.9 이상과 [pipx](https://pipx.pypa.io/) 또는 [uv](https://docs.astral.sh/uv/)가 필요합니다.
 
 ```sh
-pipx install .
+pipx install vulndex        # 또는 uv tool install vulndex
 vulndex scan lodash 4.17.15 -e npm --quiet --output terminal
 ```
 
@@ -256,11 +256,11 @@ python -m pytest tests/ -v --tb=short
 command -v vulndex cvelens cve-scanner   # 설치 위치 확인
 pipx list                                # uv를 썼다면 uv tool list
 pipx uninstall vulndex                   # 또는 pipx uninstall open-cve-scanner
-pipx install .
+pipx install vulndex
 vulndex --version
 ```
 
-동작 변경은 [변경 기록](CHANGELOG.md)에 있습니다.
+동작 변경은 [변경 기록](https://github.com/rebugui/vulndex/blob/main/CHANGELOG.md)에 있습니다.
 
 ## 기여
 

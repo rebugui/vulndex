@@ -1,6 +1,6 @@
 # 변경 기록
 
-## 배포 전 (1.1.0 이후)
+## 1.2.0 (2026-12-31)
 
 ### 판정이 달라집니다
 
@@ -40,6 +40,7 @@
 
 ### 설치
 
+- PyPI에서 설치합니다: `pipx install vulndex` 또는 `uv tool install vulndex`
 - `pipx install .` 또는 이전 이름 `open-cve-scanner`로 설치한 사용자는 [먼저 제거한 뒤 설치](README.md#이전-버전에서-옮기기)하세요.
 - 구현이 `vulndex` 패키지로 옮겨졌습니다. `open_cve_scanner.cli`, `open_cve_scanner.terminal`, `scripts.cve_scanner`, `scripts.utils.report_generator`는 1.x 동안 같은 모듈을 가리킵니다. `CVEScanner`의 내부 속성(`nvd_client`, `osv_client`, `github_client`)과 `fetch_cves`, `detect_ecosystem`, `detect_software_type`, `get_latest_version`, `filter_by_version_range` 등 문서에 없던 메서드는 없어졌습니다.
 - 다음 개발 모듈은 배포본에 들어가지 않으며 저장소의 `tools/`로 옮겼습니다: `scripts.analyze_ecosystem`, `scripts.build_ground_truth`, `scripts.generate_test_cases_1000`, `scripts.run_accuracy_pipeline`, `scripts.scan_1000_simple`, `scripts.scan_1000_test_cases`, `scripts.scan_production`, `scripts.scan_target_packages`, `scripts.verify_accuracy_1000`, `scripts.verify_cve_accuracy`, `scripts.verify_found_cves`

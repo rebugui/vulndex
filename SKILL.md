@@ -1,6 +1,6 @@
 ---
 name: vulndex
-version: 1.1.0
+version: 1.2.0
 description: >
   오픈소스 패키지와 의존성 파일의 알려진 취약점(CVE, GHSA)을 vulndex CLI로 조회하고 결과를 해석한다.
   사용자가 패키지 이름과 버전의 취약점을 묻거나, package-lock.json, requirements.txt, pom.xml, go.mod 같은
