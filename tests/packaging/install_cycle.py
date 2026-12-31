@@ -1,4 +1,4 @@
-"""Install, update, yank, recover and remove with pipx and uv (tests T6 and T7 of docs/refactoring-spec.md).
+"""Install, update, yank, recover and remove with pipx and uv (tests T6 and T7 of docs/design/refactoring-spec.md).
 
 Not collected by pytest: it needs pipx, uv and network access for the dependencies. CI runs it, or:
 

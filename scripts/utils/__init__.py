@@ -1,9 +1,5 @@
-#!/usr/bin/env python3
-"""
-Utility Package
-"""
+"""Import paths kept for 1.x. The code is in ``vulndex``."""
 
-from .version_compare import VersionComparator, Version
 from .report_generator import ReportGenerator
 
-__all__ = ['VersionComparator', 'Version', 'ReportGenerator']
+__all__ = ['ReportGenerator']

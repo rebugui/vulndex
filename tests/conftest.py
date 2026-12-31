@@ -29,31 +29,6 @@ def fixtures_dir():
 
 
 @pytest.fixture
-def sample_cve_lodash():
-    """Sample CVE data for lodash 4.17.15."""
-    return [
-        {
-            'cve_id': 'CVE-2021-23369',
-            'cvss_score': 7.5,
-            'affected_versions': '<4.17.21',
-            'fixed_version': '4.17.21',
-            'description': 'Prototype pollution in lodash merge',
-            'sources': ['OSV', 'GitHub'],
-            'published_date': '2021-02-15',
-        },
-        {
-            'cve_id': 'CVE-2020-28500',
-            'cvss_score': 5.3,
-            'affected_versions': '<4.17.21',
-            'fixed_version': '4.17.21',
-            'description': 'ReDoS vulnerability in lodash trim',
-            'sources': ['NVD'],
-            'published_date': '2021-02-15',
-        },
-    ]
-
-
-@pytest.fixture
 def sample_scan_results():
     """Sample scan results for report generator testing."""
     return [

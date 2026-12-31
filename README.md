@@ -107,7 +107,7 @@ vulndex scan --file package-lock.json --offline
 
 - [사용 설명서](https://github.com/rebugui/vulndex/blob/main/docs/usage.md): 옵션, 환경 변수, 판정 규칙, 알려진 제약
 - [변경 기록](https://github.com/rebugui/vulndex/blob/main/CHANGELOG.md)
-- [탐색 명세](https://github.com/rebugui/vulndex/blob/main/docs/cve-lookup-spec.md): 조회 방식과 정확도 측정 결과
+- [탐색 명세](https://github.com/rebugui/vulndex/blob/main/docs/design/cve-lookup-spec.md): 조회 방식과 정확도 측정 결과
 - [에이전트용 스킬](https://github.com/rebugui/vulndex/blob/main/SKILL.md): AI 에이전트가 VulnDex를 사용하는 방법
 
 ## 기여

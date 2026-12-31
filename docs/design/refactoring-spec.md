@@ -37,7 +37,7 @@
 
 ## 2. 언어와 배포 방식
 
-Python 3.9 이상이라는 [현재 선언](../pyproject.toml)을 유지한다. CLI는 `argparse`, 빌드는 `setuptools`, 시험은 `pytest`를 계속 사용한다. 첫 전환에서 도구 교체와 파일 이동을 함께 진행하지 않는다.
+Python 3.9 이상이라는 [현재 선언](../../pyproject.toml)을 유지한다. CLI는 `argparse`, 빌드는 `setuptools`, 시험은 `pytest`를 계속 사용한다. 첫 전환에서 도구 교체와 파일 이동을 함께 진행하지 않는다.
 
 CI는 3.9~3.12에 구현 시점의 최신 안정판 Python을 추가한다. 설치 도구가 최신 Python을 선택하면 시험하지 않은 버전에서 실행될 수 있기 때문이다.
 
@@ -86,8 +86,8 @@ Codex가 기준 커밋의 임시 복사본을 macOS arm64, CPython 3.12.13에서
 | --- | --- |
 | 배포 이름은 `vulndex`인데 설치되는 최상위 패키지는 `scripts`와 `open_cve_scanner` | 새 코드를 `vulndex` 패키지에 둠. 일반적인 이름인 `scripts`는 1.x 호환용으로만 유지 |
 | 같은 클래스가 `utils.…`와 `scripts.utils.…`로 따로 로드됨 | 구현을 한 곳에 두고 이전 경로는 같은 모듈을 가리키게 함 |
-| [`run()`](../open_cve_scanner/cli.py)이 인자 처리, 출력, 종료를 모두 담당 | 역할별로 분리 |
-| [보고서 생성기](../scripts/utils/report_generator.py)에 버전 조회, 형식 변환, 파일 저장이 섞여 있음 | 변환과 저장을 분리 |
+| [`run()`](https://github.com/rebugui/vulndex/blob/a693498/open_cve_scanner/cli.py)이 인자 처리, 출력, 종료를 모두 담당 | 역할별로 분리 |
+| [보고서 생성기](https://github.com/rebugui/vulndex/blob/a693498/scripts/utils/report_generator.py)에 버전 조회, 형식 변환, 파일 저장이 섞여 있음 | 변환과 저장을 분리 |
 | `cve-scanner`에 `--version`이 없음 | 이전 설치본을 확인하는 안내에서 `cve-scanner --version`을 쓰지 않음. 옵션 추가는 별도 변경으로 검토 |
 | 작업 디렉터리의 오래된 `build/lib`가 새 wheel에 섞일 수 있음 | 깨끗한 환경에서 빌드하고 파일 목록을 검사 |
 | `pyproject.toml`은 MIT로 선언하지만 라이선스 원문 파일이 없음 | 저작권자를 확인한 뒤 원문 추가 |
@@ -146,7 +146,9 @@ tests/
 
 `scripts.utils`에서 실행 중 사용하지 않는 것으로 보이는 모듈은 PR 1에서 가져오기 기록으로 확인한다. 확인하기 전에는 유지한다. 호환 경로의 제거는 다음 주 버전에서만 검토한다.
 
-**이전 경로는 이름만 다시 내보내지 않는다.** [기존 시험](../tests/test_cli.py)은 `open_cve_scanner.cli.CVEScanner`를 가짜 객체로 바꾼다. 이전 모듈이 `from vulndex.cli import *`만 하면 새 모듈은 여전히 원래 스캐너를 사용한다. 이때 시험은 통과하더라도 실제 동작을 검사하지 못한다. 이전 이름과 새 이름이 `sys.modules`에서 같은 모듈 객체를 가리키게 하고, 가짜 객체가 실행 경로에서 호출됐는지까지 확인한다.
+**1.2.0 뒤의 정리:** 새 엔진은 `scripts.cve_sources.*`와 대부분의 `scripts.utils.*`를 실행 중에 가져오지 않으므로 옛 구현을 삭제했다. 1.x 동안 유지하는 경로는 `scripts.cve_scanner`, `scripts.parsers`, `scripts.utils.report_generator`, `scripts.utils.llm_ecosystem_detector`와 `open_cve_scanner`의 두 모듈이다. `tools/`의 옛 정확도 시험 스크립트 11개도 삭제했다.
+
+**이전 경로는 이름만 다시 내보내지 않는다.** [기존 시험](../../tests/test_cli.py)은 `open_cve_scanner.cli.CVEScanner`를 가짜 객체로 바꾼다. 이전 모듈이 `from vulndex.cli import *`만 하면 새 모듈은 여전히 원래 스캐너를 사용한다. 이때 시험은 통과하더라도 실제 동작을 검사하지 못한다. 이전 이름과 새 이름이 `sys.modules`에서 같은 모듈 객체를 가리키게 하고, 가짜 객체가 실행 경로에서 호출됐는지까지 확인한다.
 
 ## 5. 명령과 보고서 호환성
 
@@ -156,7 +158,7 @@ tests/
 | --- | --- | --- |
 | `vulndex scan`, `cvelens scan` | 터미널 | Markdown |
 | 설치된 `cve-scanner`, `scripts/cve-scanner.py` | Markdown | Markdown |
-| 저장소의 [`./cve-scanner`](../cve-scanner) | 터미널 | Markdown |
+| 저장소의 [`./cve-scanner`](https://github.com/rebugui/vulndex/blob/a693498/cve-scanner) | 터미널 | Markdown |
 
 `--output`을 지정하면 기본값보다 우선한다. 저장소의 셸 래퍼는 대표 명령을 호출하므로 같은 이름의 설치 명령과 기본값이 다르다. 현재 동작을 유지하고 시험에 기록한다.
 
@@ -260,7 +262,7 @@ flowchart TD
 
 | 순서 | 작업 | 완료 증거 |
 | --- | --- | --- |
-| PR 1 | [CI](../.github/workflows/ci.yml)에서 Python 3.9를 다시 실행할 수 있게 하고 최신 안정판을 추가. 코드 이동 전에 기준 wheel, 파일 목록, 실행 중 가져오는 모듈 목록을 보관 | 모든 버전의 시험 실행 결과와 기준 파일 |
+| PR 1 | [CI](../../.github/workflows/ci.yml)에서 Python 3.9를 다시 실행할 수 있게 하고 최신 안정판을 추가. 코드 이동 전에 기준 wheel, 파일 목록, 실행 중 가져오는 모듈 목록을 보관 | 모든 버전의 시험 실행 결과와 기준 파일 |
 | PR 2 | 기존 명령의 표준 출력·오류·종료 코드와 여섯 형식의 기준 출력 고정 | T1~T4가 기존 코드에서 통과. 기존 결함은 현재 동작으로 기록 |
 | PR 3 | `vulndex` 패키지, 메타데이터, 호환 경로를 만들고 진입점을 이동 | R1~R3, 4.1절의 교체 시험 통과 |
 | PR 4 | 인자 처리와 출력 분리. 텍스트, JSON·SARIF, CSV·Excel 순서로 이동 | R4, R5 충족. 승인하지 않은 출력 차이 0건 |
@@ -343,7 +345,7 @@ T8의 18개 조합은 인코딩 3개와 형식 6개이며, 명령마다 반복�
 - [x] Windows 파이프의 실제 줄 끝과 PowerShell별 저장 인코딩. JSON은 LF, CSV는 CRLF이며 `\r\r\n`은 없음
 - [x] 인덱스에서의 설치·업데이트·yank·복구와 이전 이름 설치본과의 충돌(아래 T6, T7)
 - [x] 저작권자(`rebugui`)와 MIT 라이선스 원문
-- [ ] PyPI 등록. 2026-12-31에 `vulndex`는 PyPI에 없는 이름이었음. 등록하기 전에는 다른 사람이 같은 이름을 먼저 등록할 수 있음
+- [x] PyPI 등록과 1.2.0 게시(2026-12-31)
 - [x] Python 3.9.6, 3.12, 3.14.0, 3.15.0b3에서 전체 시험 통과(Claude, macOS arm64). 3.11과 3.13은 Linux arm64 컨테이너에서 통과. 3.10은 GitHub Actions에서 통과
 
 ### 구현 결과
@@ -356,12 +358,11 @@ T8의 18개 조합은 인코딩 3개와 형식 6개이며, 명령마다 반복�
 | T7의 충돌 메시지 | uv는 종료 코드 2와 `Executables already exist: cve-scanner, cvelens`를 내고 설치하지 않음. pipx는 종료 코드 0으로 끝나지만 이미 있는 두 명령을 바꾸지 않아 **`vulndex`만 새 버전이 되고 나머지는 이전 버전으로 남음** |
 | 로컬 설치 | 빌드한 wheel을 uv와 pipx로 설치해 명령 실행과 제거 확인 |
 | CI | `ubuntu-24.04`로 고정. `ubuntu-26.04`용 Python 3.9가 제공되지 않음(**조회**). Python 3.13~3.15, Windows, macOS 추가. 모든 작업이 통과함 |
-| 배포 | `.github/workflows/release.yml` 작성. 태그를 올려야 실행되며 PyPI의 Trusted Publisher와 `pypi` 환경 설정이 필요. **게시하지 않음** |
+| 배포 | `.github/workflows/release.yml` 작성. 태그를 올려야 실행되며 PyPI의 Trusted Publisher와 `pypi` 환경 설정이 필요. 1.2.0을 게시함(2026-12-31) |
 
 달라진 점은 다음과 같다.
 
 - `reports/model.py`를 만들지 않았다. 공통 자료형은 `vulndex/model.py`, 결과 읽기는 `vulndex/results.py`가 맡는다. 외부 문구를 정리하는 `reports/text.py`를 추가했다.
 - 스캐너도 `vulndex/`로 옮겼다. `scripts.cve_scanner`는 같은 모듈을 가리킨다.
 - `setup.py`를 추가했다. 이전 빌드가 남긴 `build/lib`의 파일이 wheel에 들어가는 문제를 막기 위해서다. 나머지 설정은 `pyproject.toml`에 있다.
-- `scripts.utils.ml_version_matcher`와 `realtime_sync`는 선언되지 않은 `torch`, `aiohttp`가 있어야 가져올 수 있다. 기존과 같으며 명령은 사용하지 않는다.
 - MIT 라이선스 원문을 `LICENSE`로 추가했다. wheel에 들어가는지 자동으로 시험한다.

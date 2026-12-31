@@ -143,7 +143,14 @@ def test_no_direct_api_code_or_personal_paths():
     assert not re.search(r'curl |requests\.(get|post)|https?://(api|services)\.|/Users/|/home/', SKILL)
 
 
-@pytest.mark.parametrize('name', ['README.md', 'CHANGELOG.md', 'docs/usage.md'])
+DOCUMENTS = [
+    'README.md',
+    'CHANGELOG.md',
+    *(p.relative_to(ROOT).as_posix() for p in sorted((ROOT / 'docs').rglob('*.md'))),
+]
+
+
+@pytest.mark.parametrize('name', DOCUMENTS)
 def test_document_links(name):
     text = (ROOT / name).read_text(encoding='utf-8')
     for target in re.findall(r'\]\(([^)\s]+)\)|href="([^"]+)"', text):

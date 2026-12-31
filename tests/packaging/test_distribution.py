@@ -118,10 +118,8 @@ def python(installed, cwd, *arguments):
 
 
 def test_every_shipped_module_can_be_imported(installed, tmp_path):
-    # These need torch and aiohttp, which were never declared dependencies. No command uses them.
-    skipped = {'vulndex.__main__', 'scripts.utils.ml_version_matcher', 'scripts.utils.realtime_sync'}
-    names = {f[:-3].replace('/', '.').replace('.__init__', '') for f in APPROVED if '-' not in f}
-    modules = sorted(names - skipped)
+    names = {f[:-3].replace('/', '.').replace('.__init__', '') for f in APPROVED}
+    modules = sorted(names - {'vulndex.__main__'})
     code = (
         f'import importlib, sys, json; path = list(sys.path)\n'
         f'for name in {[m for m in modules if m.startswith("vulndex")]!r}: importlib.import_module(name)\n'

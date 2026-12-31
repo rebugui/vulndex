@@ -115,3 +115,33 @@ def test_candidate_assessment_respects_npm_ranges():
     rec = cli.CVEScanner()._get_upgrade_recommendation(findings, '1.0.0', '3.0.0', 'npm')
     assert rec['minimum_safe_version'] == '3.0.0'
     assert rec['candidate_assessments']['2.0.0']['remaining'] == ['B']
+
+
+@pytest.mark.parametrize('prog', ['vulndex scan', 'cve-scanner'])
+@pytest.mark.parametrize(
+    'environment, options, expected',
+    [
+        ({'NVD_API_KEY': 'env-nvd', 'GITHUB_TOKEN': 'env-gh'}, [], ('env-nvd', 'env-gh')),
+        ({}, ['--nvd-key', 'opt-nvd', '--github-token', 'opt-gh'], ('opt-nvd', 'opt-gh')),
+        ({'NVD_API_KEY': 'env-nvd', 'GITHUB_TOKEN': 'env-gh'}, ['--github-token', 'opt-gh'], ('env-nvd', 'opt-gh')),
+    ],
+)
+def test_keys_from_environment_and_options(monkeypatch, capsys, prog, environment, options, expected):
+    for name in ('NVD_API_KEY', 'GITHUB_TOKEN'):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in environment.items():
+        monkeypatch.setenv(name, value)
+    scanners = []
+
+    def scan(scanner, *args, **kwargs):
+        scanners.append(scanner)
+        raise RuntimeError('offline')
+
+    monkeypatch.setattr(cli.CVEScanner, 'scan_package', scan)
+    with pytest.raises(SystemExit):
+        cli.run(['demo', '1.0.0', *options], prog)
+    [scanner] = scanners
+    assert scanner.nvd.headers == {'apiKey': expected[0]}
+    assert scanner.github.headers['Authorization'] == f'Bearer {expected[1]}'
+    output = ''.join(capsys.readouterr())
+    assert not any(key in output for key in expected)
