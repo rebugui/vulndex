@@ -5,7 +5,7 @@
 - **큰 `Cargo.lock`이 느리던 문제:** 최신 버전을 crates.io 웹 API 대신 Cargo가 사용하는 색인에서 읽습니다.
 - **하위 모듈만 있는 `pom.xml`:** 검사한 패키지가 없는데도 종료 코드 0을 반환했습니다. 이제 `input_issues`에 `modules_not_scanned`를 남기고 종료 코드 1을 반환합니다.
 - 의존성을 하나도 찾지 못하면 표준 오류로 알립니다.
-- **형식이 잘못된 의존성 파일:** `dependencies`나 `packages`가 객체가 아니면 0건이 아니라 오류로 처리합니다. `requirements.txt`에서 파일 이름이 빠진 `-r`과 `--requiremnt` 같은 오타도 알립니다.
+- **형식이 잘못된 의존성 파일:** `dependencies`나 `packages`가 문자열처럼 잘못된 자료형이면 0건이 아니라 오류로 처리합니다. `null`과 빈 배열은 빈 목록으로 봅니다. `requirements.txt`에서 파일 이름이 빠진 `-r`과 `--requiremnt` 같은 오타도 알립니다.
 - **폴더 밖의 잠금 파일:** `package.json` 옆의 `package-lock.json`이 폴더 밖을 가리키는 심볼릭 링크이면 읽지 않고 `include_outside_root`로 알립니다.
 - **Ctrl+C:** 응답을 기다리는 중에도 한 번에 끝납니다. `db update`는 받다 만 파일을 지우고 종료 코드 130을 반환합니다.
 - `head`처럼 먼저 끝나는 명령에 결과를 넘겨도 오류 추적 기록이 나오지 않습니다.
@@ -13,6 +13,7 @@
 ### 정리
 
 - 새 엔진이 사용하지 않는 옛 구현을 배포본에서 뺐습니다: `scripts.cve_sources`와, `report_generator`·`llm_ecosystem_detector`를 제외한 `scripts.utils`의 모듈. `open_cve_scanner.cli`, `open_cve_scanner.terminal`, `scripts.cve_scanner`, `scripts.parsers`는 1.x 동안 계속 사용할 수 있습니다.
+- 저장소에서 직접 실행하던 `./cve-scanner`와 `scripts/cve-scanner.py`를 없앴습니다. 설치하면 생기는 `cve-scanner`나 `vulndex scan`을 사용하세요.
 - 사용하지 않는 의존성 `semver`와 `python-dateutil`을 뺐습니다.
 
 ## 1.2.0 (2026-12-31)
