@@ -1,0 +1,18 @@
+VulnDex
+────────────────────────────────────────────────────────────
+demo-패키지@1.5.0  [npm]
+Status   complete
+Sources  GitHub complete, OSV complete
+Findings 3
+  CVE-2050-0001  CVSS 7.5
+  Affected >=1.0.0, <2.0.0 | >=3.0.0, <3.1.0
+  Fixed    2.0.0
+  Source   OSV
+  CVE-2050-0002  CVSS 0.0
+  Affected >=1.0.0, <2.0.0 | >=3.0.0, <3.1.0
+  Fixed    unknown
+  Source   OSV
+  CVE-2050-0003  CVSS unknown
+  Affected unknown
+  Fixed    2.0.0
+  Source   OSV

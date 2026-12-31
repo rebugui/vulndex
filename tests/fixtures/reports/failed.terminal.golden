@@ -1,0 +1,6 @@
+VulnDex
+────────────────────────────────────────────────────────────
+demo-failed@unresolved  [npm]
+Status   failed
+Sources  unavailable
+Error    Installed version unresolved for demo-failed (>=2.0)

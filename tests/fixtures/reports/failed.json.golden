@@ -1,0 +1,37 @@
+{
+  "report_metadata": {
+    "generated_at": "<UTC TIME>",
+    "tool": "vulndex",
+    "version": "<TOOL VERSION>",
+    "schema_version": "1.1"
+  },
+  "packages": [
+    {
+      "name": "demo-failed",
+      "current_version": null,
+      "latest_version": null,
+      "ecosystem": "npm",
+      "total_cves": null,
+      "severity_summary": {
+        "CRITICAL": 0,
+        "HIGH": 0,
+        "MEDIUM": 0,
+        "LOW": 0,
+        "NONE": 0
+      },
+      "vulnerabilities": [],
+      "upgrade_recommendation": {
+        "minimum_safe_version": null,
+        "candidate_assessments": {},
+        "latest_version": "3.2.0",
+        "urgency": null,
+        "critical_high_count": 0
+      },
+      "errors": [
+        "Installed version unresolved for demo-failed (>=2.0)"
+      ],
+      "source_status": {},
+      "scan_status": "failed"
+    }
+  ]
+}

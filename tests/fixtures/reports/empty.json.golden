@@ -1,0 +1,9 @@
+{
+  "report_metadata": {
+    "generated_at": "<UTC TIME>",
+    "tool": "vulndex",
+    "version": "<TOOL VERSION>",
+    "schema_version": "1.1"
+  },
+  "packages": []
+}

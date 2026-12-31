@@ -1,0 +1,5 @@
+Package Name,Current Version,Latest Version,Ecosystem,CVE ID,Severity,CVSS Score,Affected Versions,Fixed Version,Description,Published Date,Sources
+demo-패키지,1.5.0,3.2.0,npm,CVE-2050-0001,HIGH,7.5,">=1.0.0, <2.0.0 | >=3.0.0, <3.1.0",2.0.0,"설명, ""따옴표""와 한글 🔒 text",2050-01-02,OSV
+demo-패키지,1.5.0,3.2.0,npm,CVE-2050-0002,NONE,0.0,">=1.0.0, <2.0.0 | >=3.0.0, <3.1.0",,zero score,2050-01-02,OSV
+demo-패키지,1.5.0,3.2.0,npm,CVE-2050-0003,UNKNOWN,,,2.0.0,"line one
+line two",2050-01-02,OSV

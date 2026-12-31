@@ -3,22 +3,25 @@
 OSV.dev (Google Open Source Vulnerability Database) API Client
 """
 
-from packaging.version import Version, InvalidVersion
-import requests
-import sys
-from typing import List, Dict, Optional
+from typing import ClassVar, Optional
 
+import requests
+from packaging.version import InvalidVersion, Version
+
+from .results import TRUNCATED, SourceError, SourceRecords
 from .retry_utils import retry_request
 
 
 class OSVClient:
     """Client for OSV.dev API"""
 
-    BASE_URL = "https://api.osv.dev/v1"
-    SOURCE_NAME = "OSV"
+    BASE_URL = 'https://api.osv.dev/v1'
+    SOURCE_NAME = 'OSV'
+    MAX_PAGES = 50
+    BATCH_SIZE = 1000
 
     # Ecosystem name mappings
-    ECOSYSTEM_MAP = {
+    ECOSYSTEM_MAP: ClassVar[dict] = {
         'npm': 'npm',
         'pypi': 'PyPI',
         'maven': 'Maven',
@@ -27,11 +30,11 @@ class OSVClient:
         'crates.io': 'crates.io',
         'rubygems': 'RubyGems',
         'packagist': 'Packagist',
-        'nuget': 'NuGet'
+        'nuget': 'NuGet',
     }
 
     # Package name mappings (alternative names for CVE DB)
-    PACKAGE_NAME_MAP = {
+    PACKAGE_NAME_MAP: ClassVar[dict] = {
         # MySQL variants
         'mysql-connector-python': 'mysql',
         'mysql-connector': 'mysql',
@@ -84,12 +87,9 @@ class OSVClient:
         self.session = requests.Session()
         adapter = requests.adapters.HTTPAdapter(pool_connections=10, pool_maxsize=10)
         self.session.mount('https://', adapter)
-        self.session.headers.update({
-            'User-Agent': 'VulnDex/1.0',
-            'Content-Type': 'application/json'
-        })
+        self.session.headers.update({'User-Agent': 'VulnDex/1.0', 'Content-Type': 'application/json'})
 
-    def query(self, package_name: str, version: str, ecosystem: Optional[str] = None) -> List[Dict]:
+    def query(self, package_name: str, version: str, ecosystem: Optional[str] = None) -> list[dict]:
         """
         Query OSV for vulnerabilities affecting a package version
 
@@ -119,18 +119,17 @@ class OSVClient:
         # Query all package name variants
         all_vulns = []
         seen_ids = set()
+        outcome = SourceRecords()
 
         # Strategy 1: Exact version match query (highest precision)
         for name in search_names:
-            query = {
-                'package': {'name': name},
-                'version': version
-            }
+            query = {'package': {'name': name}, 'version': version}
 
             if osv_ecosystem:
                 query['package']['ecosystem'] = osv_ecosystem
 
             vulns = self._do_osv_query(query)
+            outcome.absorb(vulns)
             for vuln in vulns:
                 vuln_id = vuln.get('id')
                 if vuln_id and vuln_id not in seen_ids:
@@ -141,49 +140,65 @@ class OSVClient:
         # This helps find CVEs that OSV might have missed with exact version matching
         if osv_ecosystem in ['Packagist', 'RubyGems', 'NuGet', 'Maven']:
             for name in search_names:
-                query = {
-                    'package': {'name': name}
-                }
+                query = {'package': {'name': name}}
 
                 if osv_ecosystem:
                     query['package']['ecosystem'] = osv_ecosystem
 
                 vulns = self._do_osv_query(query)
+                outcome.absorb(vulns)
                 # Filter by version on client side
                 for vuln in vulns:
                     vuln_id = vuln.get('id')
-                    if vuln_id and vuln_id not in seen_ids:
-                        # Check if this version is affected
-                        if self._is_version_affected(vuln, version):
-                            seen_ids.add(vuln_id)
-                            all_vulns.append(vuln)
+                    if vuln_id and vuln_id not in seen_ids and self._is_version_affected(vuln, version):
+                        seen_ids.add(vuln_id)
+                        all_vulns.append(vuln)
 
-        return self._parse_vulnerabilities(all_vulns)
+        outcome.extend(self._parse_vulnerabilities(all_vulns))
+        return outcome
 
-    def _do_osv_query(self, query: Dict) -> List[Dict]:
-        """Execute a single OSV query with retry logic"""
-        url = f"{self.BASE_URL}/query"
+    def _post(self, path: str, body: dict, timeout: int) -> Optional[dict]:
+        """POST with retries. Returns None when every attempt failed."""
 
         def _do_request():
-            response = self.session.post(url, json=query, timeout=30)
+            response = self.session.post(f'{self.BASE_URL}/{path}', json=body, timeout=timeout)
             response.raise_for_status()
             return response.json()
 
         data = retry_request(
-            _do_request,
-            max_retries=self.max_retries,
-            base_delay=1.0,
-            quiet=self.quiet,
-            source_name=self.SOURCE_NAME
+            _do_request, max_retries=self.max_retries, base_delay=1.0, quiet=self.quiet, source_name=self.SOURCE_NAME
         )
+        if data is not None and not isinstance(data, dict):
+            raise SourceError(self.SOURCE_NAME, 'schema_mismatch', 'returned an unexpected document')
+        return data
 
-        if data is None and getattr(self, "raise_on_failure", False):
-            raise RuntimeError(f"{self.SOURCE_NAME} request failed after retries")
-        if data:
-            return data.get('vulns', [])
-        return []
+    def _do_osv_query(self, query: dict) -> list[dict]:
+        """Execute one OSV query and follow its page tokens.
 
-    def _is_version_affected(self, vuln: Dict, version: str) -> bool:
+        A page may be empty and still carry a token, so only a missing token ends the loop.
+        """
+        records = SourceRecords()
+        tokens = []
+
+        while True:
+            data = self._post('query', dict(query, page_token=tokens[-1]) if tokens else query, timeout=30)
+            if data is None:
+                if tokens:
+                    records.status, records.detail = TRUNCATED, 'page_failed'
+                elif getattr(self, 'raise_on_failure', False):
+                    raise SourceError(self.SOURCE_NAME, 'request_failed', 'request failed after retries')
+                return records
+
+            records.extend(data.get('vulns') or [])
+            token = data.get('next_page_token')
+            if not token:
+                return records
+            if token in tokens or len(tokens) + 1 >= self.MAX_PAGES:
+                records.status, records.detail = TRUNCATED, 'page_limit'
+                return records
+            tokens.append(token)
+
+    def _is_version_affected(self, vuln: dict, version: str) -> bool:
         """
         Check if a version is affected by a vulnerability using OSV affected ranges
 
@@ -208,15 +223,14 @@ class OSVClient:
                 range_type = range_spec.get('type', '')
                 events = range_spec.get('events', [])
 
-                if range_type in ['ECOSYSTEM', 'SEMVER']:
-                    if self._check_version_in_range(v, events):
-                        return True
+                if range_type in ['ECOSYSTEM', 'SEMVER'] and self._check_version_in_range(v, events):
+                    return True
 
         # If no version ranges found, conservative approach: assume affected
         # This favors recall over precision for edge cases
         return len(vuln.get('affected', [])) == 0
 
-    def query_batch(self, queries: List[Dict]) -> List[Dict]:
+    def query_batch(self, queries: list[dict]) -> list[dict]:
         """
         Batch query OSV for multiple packages
 
@@ -232,7 +246,7 @@ class OSVClient:
             all_vulns.extend(vulns)
         return all_vulns
 
-    def query_batch_grouped(self, queries: List[Dict]) -> List[List[Dict]]:
+    def query_batch_grouped(self, queries: list[dict]) -> list[list[dict]]:
         """
         Batch query OSV and preserve result alignment with the input queries.
 
@@ -242,40 +256,49 @@ class OSVClient:
         Returns:
             A list with one parsed vulnerability list per input query.
         """
-        url = f"{self.BASE_URL}/querybatch"
-
-        def _do_request():
-            response = self.session.post(url, json={'queries': queries}, timeout=60)
-            response.raise_for_status()
-            return response.json()
-
-        data = retry_request(
-            _do_request,
-            max_retries=self.max_retries,
-            base_delay=1.0,
-            quiet=self.quiet,
-            source_name=self.SOURCE_NAME
-        )
-
-        if data is None and getattr(self, "raise_on_failure", False):
-            raise RuntimeError(f"{self.SOURCE_NAME} request failed after retries")
-        if data is None:
-            return [[] for _ in queries]
-
-        if getattr(self, "raise_on_failure", False) and len(data.get("results", [])) != len(queries):
-            raise ValueError("Incomplete OSV batch response")
         grouped = []
-        for result in data.get('results', []):
-            grouped.append(self._parse_vulnerabilities(result.get('vulns', [])))
+        for start in range(0, len(queries), self.BATCH_SIZE):
+            grouped.extend(self._query_batch_pages(queries[start : start + self.BATCH_SIZE]))
+        return grouped
 
-        # OSV should return one result per query, but keep callers safe if an
-        # API/proxy returns fewer entries.
-        while len(grouped) < len(queries):
-            grouped.append([])
+    def _query_batch_pages(self, queries: list[dict]) -> list[list[dict]]:
+        """Run one batch and ask again only for the queries that have another page."""
+        raw = [SourceRecords() for _ in queries]
+        tokens = [[] for _ in queries]
+        pending = list(range(len(queries)))
 
-        return grouped[:len(queries)]
+        while pending:
+            body = [dict(queries[i], page_token=tokens[i][-1]) if tokens[i] else queries[i] for i in pending]
+            data = self._post('querybatch', {'queries': body}, timeout=60)
+            results = (data or {}).get('results') or []
 
-    def get_vulnerability(self, vuln_id: str) -> Optional[Dict]:
+            if len(results) != len(pending):
+                if getattr(self, 'raise_on_failure', False) and not any(tokens):
+                    if data is None:
+                        raise SourceError(self.SOURCE_NAME, 'request_failed', 'request failed after retries')
+                    raise ValueError('Incomplete OSV batch response')
+                # Without a one-to-one answer the results cannot be assigned to packages safely.
+                if data is None or any(tokens):
+                    for i in pending:
+                        raw[i].status, raw[i].detail = TRUNCATED, 'page_failed'
+                    break
+
+            following = []
+            for i, result in zip(pending, results):
+                raw[i].extend(result.get('vulns') or [])
+                token = result.get('next_page_token')
+                if not token:
+                    continue
+                if token in tokens[i] or len(tokens[i]) + 1 >= self.MAX_PAGES:
+                    raw[i].status, raw[i].detail = TRUNCATED, 'page_limit'
+                    continue
+                tokens[i].append(token)
+                following.append(i)
+            pending = following
+
+        return [SourceRecords(self._parse_vulnerabilities(r), r.status, r.detail) for r in raw]
+
+    def get_vulnerability(self, vuln_id: str) -> Optional[dict]:
         """
         Get detailed information for a specific vulnerability
 
@@ -285,7 +308,7 @@ class OSVClient:
         Returns:
             Vulnerability details dictionary
         """
-        url = f"{self.BASE_URL}/vulns/{vuln_id}"
+        url = f'{self.BASE_URL}/vulns/{vuln_id}'
 
         def _do_request():
             response = self.session.get(url, timeout=30)
@@ -293,11 +316,7 @@ class OSVClient:
             return response.json()
 
         data = retry_request(
-            _do_request,
-            max_retries=self.max_retries,
-            base_delay=1.0,
-            quiet=self.quiet,
-            source_name=self.SOURCE_NAME
+            _do_request, max_retries=self.max_retries, base_delay=1.0, quiet=self.quiet, source_name=self.SOURCE_NAME
         )
 
         if data is None:
@@ -310,7 +329,7 @@ class OSVClient:
         ecosystem_lower = ecosystem.lower()
         return self.ECOSYSTEM_MAP.get(ecosystem_lower, ecosystem)
 
-    def _parse_vulnerabilities(self, vulns: List[Dict]) -> List[Dict]:
+    def _parse_vulnerabilities(self, vulns: list[dict]) -> list[dict]:
         """Parse list of OSV vulnerabilities"""
         parsed = []
 
@@ -321,7 +340,7 @@ class OSVClient:
 
         return parsed
 
-    def _parse_vulnerability(self, vuln: Dict) -> Dict:
+    def _parse_vulnerability(self, vuln: dict) -> dict:
         """Parse single OSV vulnerability into standardized format"""
         # Get CVE ID from aliases
         cve_id = None
@@ -339,10 +358,8 @@ class OSVClient:
         cvss_vector = None
 
         for severity in vuln.get('severity', []):
-            if severity.get('type') == 'CVSS_V3':
-                cvss_vector = severity.get('score')
-                cvss_score = self._extract_cvss_score(cvss_vector)
-            elif severity.get('type') == 'CVSS_V2' and cvss_score is None:
+            kind = severity.get('type')
+            if kind == 'CVSS_V3' or (kind == 'CVSS_V2' and cvss_score is None):
                 cvss_vector = severity.get('score')
                 cvss_score = self._extract_cvss_score(cvss_vector)
 
@@ -355,42 +372,46 @@ class OSVClient:
         affected_versions = []
         fixed_version = None
 
-        query = vuln.get("exact_query", {})
-        requested = query.get("package", {})
+        query = vuln.get('exact_query', {})
+        requested = query.get('package', {})
         matching_fixes = []
-        for affected in vuln.get("affected", []):
-            package = affected.get("package", {})
-            if requested and package and (
-                package.get("name", "").lower() != requested["name"].lower()
-                or requested.get("ecosystem", package.get("ecosystem")) != package.get("ecosystem")
+        for affected in vuln.get('affected', []):
+            package = affected.get('package', {})
+            if (
+                requested
+                and package
+                and (
+                    package.get('name', '').lower() != requested['name'].lower()
+                    or requested.get('ecosystem', package.get('ecosystem')) != package.get('ecosystem')
+                )
             ):
                 continue
-            for version_range in affected.get("ranges", []):
-                if version_range.get("type") == "GIT":
+            for version_range in affected.get('ranges', []):
+                if version_range.get('type') == 'GIT':
                     continue
                 start = None
-                for event in version_range.get("events", []):
-                    if "introduced" in event:
-                        start = event["introduced"]
+                for event in version_range.get('events', []):
+                    if 'introduced' in event:
+                        start = event['introduced']
                         continue
-                    end = event.get("fixed") or event.get("last_affected") or event.get("limit")
+                    end = event.get('fixed') or event.get('last_affected') or event.get('limit')
                     if end is None:
                         continue
-                    upper = "<=" if "last_affected" in event else "<"
-                    affected_versions.append((f">={start}, " if start else "") + upper + end)
-                    if "fixed" in event:
+                    upper = '<=' if 'last_affected' in event else '<'
+                    affected_versions.append((f'>={start}, ' if start else '') + upper + end)
+                    if 'fixed' in event:
                         fixed_version = fixed_version or end
-                        if requested.get("ecosystem") == "PyPI":
+                        if requested.get('ecosystem') == 'PyPI':
                             try:
-                                current = Version(query["version"])
-                                if (not start or start == "0" or Version(start) <= current) and current < Version(end):
+                                current = Version(query['version'])
+                                if (not start or start == '0' or Version(start) <= current) and current < Version(end):
                                     matching_fixes.append(Version(end))
                             except InvalidVersion:
                                 pass
                     start = None
                 if start is not None:
-                    affected_versions.append(f">={start}")
-        if requested.get("ecosystem") == "PyPI":
+                    affected_versions.append(f'>={start}')
+        if requested.get('ecosystem') == 'PyPI':
             fixed_version = str(min(matching_fixes)) if matching_fixes else None
 
         # Get references
@@ -420,10 +441,10 @@ class OSVClient:
             'published_date': published[:10] if published else None,
             'modified_date': modified[:10] if modified else None,
             'source': 'OSV',
-            **({'osv_exact_query': query} if query else {})
+            **({'osv_exact_query': query} if query else {}),
         }
 
-    def query_tensorflow(self, version: str) -> List[Dict]:
+    def query_tensorflow(self, version: str) -> list[dict]:
         """
         TensorFlow 특화 쿼리 - 모든 CVE 가져오기 + 클라이언트 측 필터링
 
@@ -438,66 +459,18 @@ class OSVClient:
         Returns:
             List of vulnerability dictionaries
         """
+        package = {'name': 'tensorflow', 'ecosystem': 'PyPI'}
+        outcome = SourceRecords()
         all_vulns = []
+        seen_ids = set()
 
-        # 1단계: 특정 버전으로 쿼리 (PyPI)
-        query1 = {
-            'package': {
-                'name': 'tensorflow',
-                'ecosystem': 'PyPI'
-            },
-            'version': version
-        }
-
-        url = f"{self.BASE_URL}/query"
-
-        def _do_request1():
-            response = self.session.post(url, json=query1, timeout=30)
-            response.raise_for_status()
-            return response.json()
-
-        data1 = retry_request(
-            _do_request1,
-            max_retries=self.max_retries,
-            base_delay=1.0,
-            quiet=self.quiet,
-            source_name=self.SOURCE_NAME
-        )
-
-        if data1:
-            all_vulns.extend(data1.get('vulns', []))
-
-        # 2단계: 버전 없이 PyPI에서 검색 (더 많은 CVE)
-        # OSV API 제약으로 인해 모든 CVE를 가져올 수 없지만,
-        # 버전 없이 검색하면 더 많은 결과를 얻을 수 있음
-        query2 = {
-            'package': {
-                'name': 'tensorflow',
-                'ecosystem': 'PyPI'
-            }
-        }
-
-        def _do_request2():
-            response = self.session.post(url, json=query2, timeout=30)
-            response.raise_for_status()
-            return response.json()
-
-        data2 = retry_request(
-            _do_request2,
-            max_retries=self.max_retries,
-            base_delay=1.0,
-            quiet=self.quiet,
-            source_name=self.SOURCE_NAME
-        )
-
-        if getattr(self, "raise_on_failure", False) and (data1 is None or data2 is None):
-            raise RuntimeError("OSV TensorFlow request failed after retries")
-        if data2:
-            vulns2 = data2.get('vulns', [])
-            # 중복 제거
-            existing_ids = {v.get('id') for v in all_vulns}
-            for vuln in vulns2:
-                if vuln.get('id') not in existing_ids:
+        # 1단계: 특정 버전으로 쿼리, 2단계: 버전 없이 검색 (더 많은 CVE)
+        for query in ({'package': package, 'version': version}, {'package': package}):
+            vulns = self._do_osv_query(query)
+            outcome.absorb(vulns)
+            for vuln in vulns:
+                if vuln.get('id') not in seen_ids:
+                    seen_ids.add(vuln.get('id'))
                     all_vulns.append(vuln)
 
         # 3단계: 클라이언트 측에서 버전 범위 매칭
@@ -506,9 +479,10 @@ class OSVClient:
             if self._tensorflow_version_affected(vuln, version):
                 matching_vulns.append(vuln)
 
-        return self._parse_vulnerabilities(matching_vulns)
+        outcome.extend(self._parse_vulnerabilities(matching_vulns))
+        return outcome
 
-    def _tensorflow_version_affected(self, vuln: Dict, version: str) -> bool:
+    def _tensorflow_version_affected(self, vuln: dict, version: str) -> bool:
         """
         TensorFlow 버전이 CVE에 영향을 받는지 확인
 
@@ -529,13 +503,14 @@ class OSVClient:
             if pkg.get('name') == 'tensorflow':
                 # ranges 배열에서 버전 범위 확인
                 for range_spec in affected.get('ranges', []):
-                    if range_spec.get('type') in ['ECOSYSTEM', 'SEMVER']:
-                        if self._check_version_in_range(v, range_spec.get('events', [])):
-                            return True
+                    if range_spec.get('type') in ['ECOSYSTEM', 'SEMVER'] and self._check_version_in_range(
+                        v, range_spec.get('events', [])
+                    ):
+                        return True
 
         return False
 
-    def _check_version_in_range(self, version, events: List[Dict]) -> bool:
+    def _check_version_in_range(self, version, events: list[dict]) -> bool:
         """
         버전이 이벤트 범위에 포함되는지 확인
 
@@ -590,7 +565,8 @@ class OSVClient:
 
         # --- Try cvss library (pip install cvss) ---
         try:
-            from cvss import CVSS3, CVSS2
+            from cvss import CVSS2, CVSS3
+
             if cvss_vector.startswith('CVSS:3'):
                 c = CVSS3(cvss_vector)
                 return float(c.base_score)

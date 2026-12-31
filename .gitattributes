@@ -1,0 +1,2 @@
+# Expected reports are compared byte for byte.
+tests/fixtures/reports/** -text

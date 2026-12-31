@@ -1,0 +1,11 @@
+VulnDex
+────────────────────────────────────────────────────────────
+demo-partial-high@1.5.0  [npm]
+Status   partial
+Sources  GitHub failed, OSV complete
+Error    GitHub vulnerability lookup failed
+Findings 1
+  CVE-2050-0004  CVSS 9.8
+  Affected >=1.0.0, <2.0.0 | >=3.0.0, <3.1.0
+  Fixed    2.0.0
+  Source   OSV

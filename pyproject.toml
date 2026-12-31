@@ -24,17 +24,19 @@ dev = [
     "pytest>=7.0.0",
     "pytest-mock>=3.10.0",
     "pytest-cov>=4.0.0",
+    "setuptools>=68.0",
+    "wheel",
     "ruff>=0.4.0",
     "pre-commit>=3.6.0",
 ]
 
 [project.scripts]
-vulndex = "open_cve_scanner.cli:main"
-cvelens = "open_cve_scanner.cli:main"
-cve-scanner = "open_cve_scanner.cli:legacy_main"
+vulndex = "vulndex.cli:main"
+cvelens = "vulndex.cli:main"
+cve-scanner = "vulndex.cli:legacy_main"
 
 [tool.setuptools.packages.find]
-include = ["scripts*", "open_cve_scanner*"]
+include = ["vulndex*", "scripts*", "open_cve_scanner*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -63,7 +65,7 @@ ignore = [
 ]
 
 [tool.ruff.lint.isort]
-known-first-party = ["scripts", "tests"]
+known-first-party = ["vulndex", "scripts", "open_cve_scanner", "tests"]
 
 [tool.ruff.format]
 quote-style = "single"

@@ -1,0 +1,45 @@
+# 변경 기록
+
+## 배포 전 (1.1.0 이후)
+
+### 판정이 달라집니다
+
+같은 입력에서도 발견 건수와 `--fail-on` 결과가 바뀔 수 있습니다.
+
+- **버전 비교:** 생태계마다 고유한 규칙을 사용합니다. 버전이나 범위를 해석할 수 없으면 추측하지 않고 `undetermined`에 담습니다. 발견 건수에는 넣지 않습니다.
+- **식별:** 비슷한 이름으로 생태계를 추측하지 않습니다. 후보가 여럿이면 `failed`와 함께 후보를 알려 줍니다. `log4j-core`처럼 그룹이 없는 Maven 이름, `spring-framework`처럼 실제 패키지가 아닌 이름은 검사하지 않습니다.
+- **설치 버전:** `latest`, `stable`, `^1.2`처럼 한 버전을 가리키지 않는 값은 0건이 아니라 `failed`입니다.
+- **GitHub Advisory는 선택 출처입니다.** 토큰이 없으면 조회하지 않고, 토큰이 있어도 조회 실패만으로 종료 코드 1이 되지 않습니다. 이전처럼 반드시 확인하려면 `--cross-check github`를 지정하세요.
+- **키워드 검색을 판정에 쓰지 않습니다.** 독립 소프트웨어는 NVD의 구성 정보와 CVE 공식 레코드로 판정합니다. 둘 중 하나라도 조회하지 못하면 `partial`입니다.
+- **철회되거나 거부된 기록**은 `excluded_records`로 옮깁니다. 출처가 충돌하면 취약한 것으로 보고 `conflict`를 표시합니다.
+- **악성 패키지 기록**은 `--fail-on` 등급과 관계없이 위반입니다. 점수가 없고 등급만 있는 기록도 정책에 반영합니다.
+- **의존성 파일:** 해석할 수 없는 선언을 조용히 건너뛰지 않습니다. `failed` 항목이나 `input_issues`로 보고합니다.
+- 소프트웨어 대응표에서 NVD 기록이 없던 `umami`, `docker-compose`, `amazon-linux`와 범위가 지나치게 넓은 `windows`를 뺐습니다.
+
+### 추가
+
+- `vulndex db update`, `vulndex db status`, `--offline`, `--max-db-age`: 네트워크 없이 검사
+- **PHP와 Ruby 출처:** Packagist 보안 권고와 ruby-advisory-db를 필수 출처로 추가했습니다. OSV에 없는 취약점을 찾습니다. 조회하지 못하면 `partial`입니다.
+- **독립 소프트웨어:** Go는 Go 프로젝트가 OSV에 올린 기록으로 확인합니다. .NET, Dovecot, Nexus Repository 3의 NVD 미분석 CVE를 찾습니다. .NET SDK 버전은 `failed`입니다.
+- NVD와 발행 기관의 범위가 다르면 `conflict`를 표시합니다.
+- `--priority`: CISA KEV와 EPSS 표시. JSON 필드 `kev`, `epss`, `priority_status`
+- `--summary`: 짧은 JSON. `--cross-check github`: GitHub Advisory 필수 조회
+- 패키지 URL(purl) 입력, `NVD_API_KEY`와 `GITHUB_TOKEN` 환경 변수, 디스크 캐시
+- JSON 필드 `schema_version`, `error_codes`, `source_details`, `undetermined`, `excluded_records`, `input_issues`, `policy`, 발견별 `evidence`와 `severities`
+
+### 출력
+
+- 파이프와 파일로 보내는 표준 출력은 항상 UTF-8(BOM 없음)입니다. CSV를 Excel에서 바로 열면 한글이 깨질 수 있습니다. UTF-8을 지정해 가져오거나 `--output excel`을 사용하세요.
+- CSV의 모든 줄은 CRLF로 끝나며 마지막의 빈 줄이 없어졌습니다. `=`, `+`, `-`, `@`로 시작하는 외부 문구에는 작은따옴표를 붙입니다.
+- Markdown 표의 `|`, `[`, `]`와 줄바꿈을 처리해 표가 깨지지 않습니다. 터미널 제어 문자와 보이지 않는 문자를 제거합니다.
+- `openpyxl`이 없을 때의 경고를 표준 오류로 옮겼습니다. 표준 출력은 항상 JSON 한 건입니다.
+
+### 언어 모델
+
+- 환경 변수만 설정해도 이름을 전송하던 동작을 없앴습니다. `--llm-ecosystem`을 지정해야 합니다.
+
+### 설치
+
+- `pipx install .` 또는 이전 이름 `open-cve-scanner`로 설치한 사용자는 [먼저 제거한 뒤 설치](README.md#이전-버전에서-옮기기)하세요.
+- 구현이 `vulndex` 패키지로 옮겨졌습니다. `open_cve_scanner.cli`, `open_cve_scanner.terminal`, `scripts.cve_scanner`, `scripts.utils.report_generator`는 1.x 동안 같은 모듈을 가리킵니다. `CVEScanner`의 내부 속성(`nvd_client`, `osv_client`, `github_client`)과 `fetch_cves`, `detect_ecosystem`, `detect_software_type`, `get_latest_version`, `filter_by_version_range` 등 문서에 없던 메서드는 없어졌습니다.
+- 다음 개발 모듈은 배포본에 들어가지 않으며 저장소의 `tools/`로 옮겼습니다: `scripts.analyze_ecosystem`, `scripts.build_ground_truth`, `scripts.generate_test_cases_1000`, `scripts.run_accuracy_pipeline`, `scripts.scan_1000_simple`, `scripts.scan_1000_test_cases`, `scripts.scan_production`, `scripts.scan_target_packages`, `scripts.verify_accuracy_1000`, `scripts.verify_cve_accuracy`, `scripts.verify_found_cves`
