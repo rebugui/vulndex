@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "vulndex"
-version = "1.1.0"
+version = "1.2.0"
 description = "Open-source vulnerability scanner that queries NVD, OSV.dev, and GitHub Advisory"
 readme = "README.md"
 license = {text = "MIT"}
@@ -18,6 +18,11 @@ dependencies = [
     "toml>=0.10.2",
     "python-dateutil>=2.8.0",
 ]
+
+[project.urls]
+Repository = "https://github.com/rebugui/vulndex"
+Changelog = "https://github.com/rebugui/vulndex/blob/main/CHANGELOG.md"
+Issues = "https://github.com/rebugui/vulndex/issues"
 
 [project.optional-dependencies]
 dev = [

@@ -9,6 +9,7 @@ import functools
 import hashlib
 import http.server
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -144,11 +145,12 @@ def main() -> None:
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as name:
         work = Path(name)
         wheels = []
+        current = re.search(r'^version = "(.+)"$', (ROOT / 'pyproject.toml').read_text(encoding='utf-8'), re.M).group(1)
         for version in VERSIONS:
             source = tree('HEAD', work / f'source-{version}')
             for path in (source / 'pyproject.toml', *source.glob('*/__init__.py')):
                 text = path.read_text(encoding='utf-8')
-                path.write_text(text.replace('1.1.0', version), encoding='utf-8')
+                path.write_text(text.replace(f'"{current}"', f'"{version}"'), encoding='utf-8')
             run(sys.executable, '-m', 'pip', 'wheel', source, '--no-deps', '-w', work / 'wheels')
             [wheel] = (work / 'wheels').glob(f'vulndex-{version}-*.whl')
             wheels.append(wheel)
