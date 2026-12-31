@@ -9,6 +9,7 @@ import json
 import re
 import xml.etree.ElementTree as ElementTree
 from collections.abc import Iterator
+from difflib import get_close_matches
 from pathlib import Path
 from typing import Callable, NamedTuple, Optional, Union
 from urllib.parse import urlsplit
@@ -50,6 +51,14 @@ def _json(path: Path) -> dict:
 
 def _mapping(value) -> dict:
     return value if isinstance(value, dict) else {}
+
+
+def _section(data: dict, name: str) -> dict:
+    """A part of the file that lists dependencies. Reading a wrong type as empty would hide them."""
+    value = data.get(name)
+    if value and not isinstance(value, dict):
+        raise ValueError(f'"{name}" is not an object')
+    return value or {}
 
 
 def _component(ecosystem: str, name: str, version: str, location: str, **extra) -> Component:
@@ -104,7 +113,7 @@ def _npm_entry(name: str, version: Optional[str], source: str, location: str, de
 def read_package_lock(path: Path) -> Iterator[Entry]:
     data = _json(path)
     if 'packages' in data:
-        for key, info in _mapping(data['packages']).items():
+        for key, info in _section(data, 'packages').items():
             if not key:
                 continue  # the project itself
             info = _mapping(info)
@@ -117,7 +126,7 @@ def read_package_lock(path: Path) -> Iterator[Entry]:
             )
         return
 
-    pending = [_mapping(data.get('dependencies'))]
+    pending = [_section(data, 'dependencies')]
     while pending:
         for name, info in pending.pop().items():
             info = _mapping(info)
@@ -131,10 +140,15 @@ def read_package_lock(path: Path) -> Iterator[Entry]:
 def read_package_json(path: Path) -> Iterator[Entry]:
     data = _json(path)
     lock_path = path.with_name('package-lock.json')
-    lock = _json(lock_path) if lock_path.is_file() else {}
+    lock = {}
+    if lock_path.is_file():
+        if path.parent.resolve() in lock_path.resolve().parents:
+            lock = _json(lock_path)
+        else:
+            yield InputIssue('include_outside_root', 'symbolic link', lock_path.name)
     for section in ('dependencies', 'optionalDependencies', 'devDependencies'):
         dev = section == 'devDependencies'
-        for name, constraint in _mapping(data.get(section)).items():
+        for name, constraint in _section(data, section).items():
             if section == 'dependencies' and name in _mapping(data.get('optionalDependencies')):
                 continue  # npm lets the optional entry win
             declared = f'{name} {constraint}'
@@ -186,6 +200,10 @@ def _logical_lines(text: str) -> Iterator[tuple[int, str]]:
         buffer = ''
         if logical:
             yield start, logical
+
+
+_PIP_INCLUDES = ('-r', '--requirement', '-c', '--constraint')
+_PIP_OPTIONS = {'--require-hashes'}  # resembles --requirement
 
 
 class _Requirements:
@@ -249,6 +267,9 @@ class _Requirements:
     def _requirement(self, line: str, location: str) -> Iterator[Entry]:
         editable = re.match(r'(?:-e|--editable)(?:\s+|\s*=\s*)(.+)', line)
         if line.startswith('-') and not editable:
+            option = re.split(r'[\s=]', line, maxsplit=1)[0]
+            if option not in _PIP_OPTIONS and get_close_matches(option, _PIP_INCLUDES, 1, 0.8):
+                yield InputIssue('unreadable_declaration', line, location)
             return  # an option such as --index-url, not a dependency
         text = editable.group(1) if editable else re.split(r'\s--', line, maxsplit=1)[0].strip()
         is_path = re.match(r'(?:[a-z+]+://|git\+|\.{0,2}/|~/|[A-Za-z]:\\)', text)
@@ -294,7 +315,7 @@ def read_requirements(path: Path) -> Iterator[Entry]:
 def read_pipfile_lock(path: Path) -> Iterator[Entry]:
     data = _json(path)
     for section in ('default', 'develop'):
-        for name, info in _mapping(data.get(section)).items():
+        for name, info in _section(data, section).items():
             info = _mapping(info)
             declared, dev = f'{name} {info.get("version") or ""}'.strip(), section == 'develop'
             if any(info.get(key) for key in ('git', 'path', 'file', 'hg', 'svn')):

@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import signal
 import sys
 from typing import Optional
 
@@ -21,13 +22,25 @@ def main():
     if command == 'db':
         from .db_command import run as run_database
 
-        sys.exit(run_database(sys.argv[2:]))
+        try:
+            sys.exit(run_database(sys.argv[2:]))
+        except KeyboardInterrupt:  # by now the partial download is deleted
+            note('Cancelled')
+            sys.exit(130)
+    _stop_at_once()
     return run(sys.argv[2:], 'vulndex scan')
 
 
 def legacy_main():
     configure_streams()
+    _stop_at_once()
     return run(sys.argv[1:], 'cve-scanner')
+
+
+def _stop_at_once() -> None:
+    """Let Ctrl+C end a scan. Python would first wait for every request that is still running."""
+    if signal.getsignal(signal.SIGINT) is signal.default_int_handler:
+        signal.signal(signal.SIGINT, signal.SIG_DFL)
 
 
 def run(argv: list[str], prog: str) -> None:

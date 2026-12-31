@@ -361,3 +361,43 @@ def test_file_without_dependencies_says_so(tmp_path, capsys):
     (tmp_path / 'build.gradle.kts').write_text('plugins {\n  alias(libs.plugins.ksp) apply false\n}\n')
     run(['--file', str(tmp_path / 'build.gradle.kts'), '--output', 'json'], 'vulndex scan')
     assert 'No dependencies were found' in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    'name, content, section',
+    [
+        ('package.json', {'dependencies': ['lodash@4.17.15']}, 'dependencies'),
+        ('package-lock.json', {'lockfileVersion': 3, 'packages': [1]}, 'packages'),
+        ('package-lock.json', {'lockfileVersion': 1, 'dependencies': 'x'}, 'dependencies'),
+        ('Pipfile.lock', {'default': ['requests']}, 'default'),
+    ],
+)
+def test_wrong_type_is_an_error_and_not_an_empty_list(tmp_path, capsys, name, content, section):
+    with pytest.raises(ValueError, match=f'"{section}" is not an object'):
+        parse(tmp_path, name, content)
+    with pytest.raises(SystemExit) as stopped:
+        run(['--file', str(tmp_path / name), '--output', 'json'], 'vulndex scan')
+    assert stopped.value.code == 1
+
+
+def test_includes_that_pip_would_reject(tmp_path):
+    lines = ['-r', '--requiremnt more.txt', '--constraints=c.txt', '--require-hashes', '--pre', '-i https://e.invalid']
+    parsed = parse(tmp_path, 'requirements.txt', '\n'.join(lines))
+    assert problems(parsed) == [
+        ('unreadable_declaration', None, f'requirements.txt:{line}', True) for line in (1, 2, 3)
+    ]
+
+
+def test_lock_file_linked_from_another_directory_is_not_read(tmp_path):
+    lock = {'lockfileVersion': 3, 'packages': {'node_modules/a': {'version': '1.2.3'}}}
+    outside = tmp_path / 'outside.json'
+    outside.write_text(json.dumps(lock), encoding='utf-8')
+    project = tmp_path / 'project'
+    project.mkdir()
+    try:
+        (project / 'package-lock.json').symlink_to(outside)
+    except OSError:
+        pytest.skip('symbolic links are not permitted here')
+    parsed = parse(project, 'package.json', {'dependencies': {'a': '^1.0.0'}})
+    assert next((i.code, i.location) for i in parsed.issues) == ('include_outside_root', 'package-lock.json')
+    assert found(parsed) == []

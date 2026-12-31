@@ -5,6 +5,10 @@
 - **큰 `Cargo.lock`이 느리던 문제:** 최신 버전을 crates.io 웹 API 대신 Cargo가 사용하는 색인에서 읽습니다.
 - **하위 모듈만 있는 `pom.xml`:** 검사한 패키지가 없는데도 종료 코드 0을 반환했습니다. 이제 `input_issues`에 `modules_not_scanned`를 남기고 종료 코드 1을 반환합니다.
 - 의존성을 하나도 찾지 못하면 표준 오류로 알립니다.
+- **형식이 잘못된 의존성 파일:** `dependencies`나 `packages`가 객체가 아니면 0건이 아니라 오류로 처리합니다. `requirements.txt`에서 파일 이름이 빠진 `-r`과 `--requiremnt` 같은 오타도 알립니다.
+- **폴더 밖의 잠금 파일:** `package.json` 옆의 `package-lock.json`이 폴더 밖을 가리키는 심볼릭 링크이면 읽지 않고 `include_outside_root`로 알립니다.
+- **Ctrl+C:** 응답을 기다리는 중에도 한 번에 끝납니다. `db update`는 받다 만 파일을 지우고 종료 코드 130을 반환합니다.
+- `head`처럼 먼저 끝나는 명령에 결과를 넘겨도 오류 추적 기록이 나오지 않습니다.
 
 ## 1.2.0 (2026-12-31)
 

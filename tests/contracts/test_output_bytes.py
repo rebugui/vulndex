@@ -4,6 +4,7 @@ import csv
 import io
 import json
 import os
+import signal
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -175,3 +176,53 @@ def test_options_that_do_not_fit_together(monkeypatch, capsys, arguments):
     with pytest.raises(SystemExit) as error:
         cli.run(arguments, 'vulndex scan')
     assert error.value.code == 2 and 'usage:' in capsys.readouterr().err
+
+
+@pytest.mark.skipif(os.name == 'nt', reason='signals and closed pipes work differently on Windows')
+class TestInterruptions:
+    # The scan waits for a request in another thread, as it does for a server that never answers.
+    WAITING = """
+import signal, sys, time
+signal.signal(signal.SIGINT, signal.default_int_handler)  # a background shell job ignores it
+from concurrent.futures import ThreadPoolExecutor
+from vulndex import cli
+def wait(*a, **k):
+    with ThreadPoolExecutor(1) as executor:
+        executor.submit(time.sleep, 30)
+        print('waiting', file=sys.stderr, flush=True)
+cli.CVEScanner.scan_file = wait
+sys.argv = ['vulndex', 'scan', '--file', 'package.json', '-q']
+cli.main()
+"""
+
+    def start(self, code, **options):
+        env = {**os.environ, 'PYTHONPATH': str(ROOT), 'PYTHONDONTWRITEBYTECODE': '1', 'PYTHONWARNINGS': 'ignore'}
+        return subprocess.Popen([sys.executable, '-c', code], env=env, stderr=subprocess.PIPE, **options)
+
+    def test_one_interrupt_ends_a_waiting_scan(self):
+        with self.start(self.WAITING) as process:
+            try:
+                assert process.stderr.readline() == b'waiting\n'
+                process.send_signal(signal.SIGINT)
+                assert process.wait(10) == -signal.SIGINT
+            finally:
+                process.kill()
+            assert process.stderr.read() == b''
+
+    def test_interrupted_update_exits_without_a_traceback(self, monkeypatch, capsys):
+        def interrupted(arguments):
+            raise KeyboardInterrupt
+
+        monkeypatch.setattr('vulndex.db_command.run', interrupted)
+        monkeypatch.setattr(sys, 'argv', ['vulndex', 'db', 'update'])
+        with pytest.raises(SystemExit) as stopped:
+            cli.main()
+        assert stopped.value.code == 130 and capsys.readouterr().err == 'Cancelled\n'
+
+    def test_closed_pipe_ends_quietly(self):
+        reading, writing = os.pipe()
+        os.close(reading)
+        code = "from vulndex.output import write_report; write_report('text')"
+        with self.start(code, stdout=writing) as process:
+            os.close(writing)
+            assert (process.stderr.read(), process.wait(10)) == (b'', 1)
