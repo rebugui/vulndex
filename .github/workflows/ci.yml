@@ -83,10 +83,12 @@ jobs:
       - name: Save a report with Windows PowerShell 5.1
         if: runner.os == 'Windows'
         shell: powershell
+        env:
+          NAME: 한글 # this shell misreads the character inside a script without a BOM
         run: |
-          vulndex scan '한글' 1.0 -e npm --offline -o json > five.json
+          vulndex scan "$env:NAME" 1.0 -e npm --offline -o json > five.json
           python tests/packaging/saved_report.py five.json
           # The way the README recommends for this shell.
-          cmd /c "vulndex scan 한글 1.0 -e npm --offline -o json > cmd.json"
+          cmd /c "vulndex scan %NAME% 1.0 -e npm --offline -o json > cmd.json"
           python tests/packaging/saved_report.py cmd.json --must-be-utf8
           exit $LASTEXITCODE
