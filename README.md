@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<h1 align="center">VulnDex · 취약점 조회 CLI</h1>
+<h1 align="center">VulnDex · 취약점 조회</h1>
 
 <p align="center">
   제품명과 버전 또는 의존성 파일을 입력하면<br>
@@ -21,8 +21,8 @@
 
 <p align="center">
   <a href="#빠른-시작">빠른 시작</a> ·
-  <a href="#주요-기능">주요 기능</a> ·
-  <a href="#사용-예시">사용 예시</a> ·
+  <a href="#주요-기능">기능</a> ·
+  <a href="#사용-예시">예시</a> ·
   <a href="#옵션">옵션</a> ·
   <a href="https://github.com/rebugui/vulndex/issues">오류 제보</a>
 </p>
