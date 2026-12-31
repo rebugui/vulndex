@@ -1,5 +1,6 @@
 """Everything the command line writes."""
 
+import os
 import sys
 
 
@@ -17,8 +18,13 @@ def configure_streams() -> None:
 
 def write_report(text: str) -> None:
     # CSV already ends every row with CRLF. An extra line feed would be an empty record.
-    sys.stdout.write(text if text.endswith('\r\n') else text + '\n')
-    sys.stdout.flush()
+    try:
+        sys.stdout.write(text if text.endswith('\r\n') else text + '\n')
+        sys.stdout.flush()
+    except BrokenPipeError:
+        # The reader, such as "head", is gone. Python would fail again when it flushes at exit.
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        sys.exit(1)
 
 
 def note(message: str) -> None:

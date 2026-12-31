@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import signal
 import sys
 from typing import Optional
 
@@ -21,13 +22,25 @@ def main():
     if command == 'db':
         from .db_command import run as run_database
 
-        sys.exit(run_database(sys.argv[2:]))
+        try:
+            sys.exit(run_database(sys.argv[2:]))
+        except KeyboardInterrupt:  # by now the partial download is deleted
+            note('Cancelled')
+            sys.exit(130)
+    _stop_at_once()
     return run(sys.argv[2:], 'vulndex scan')
 
 
 def legacy_main():
     configure_streams()
+    _stop_at_once()
     return run(sys.argv[1:], 'cve-scanner')
+
+
+def _stop_at_once() -> None:
+    """Let Ctrl+C end a scan. Python would first wait for every request that is still running."""
+    if signal.getsignal(signal.SIGINT) is signal.default_int_handler:
+        signal.signal(signal.SIGINT, signal.SIG_DFL)
 
 
 def run(argv: list[str], prog: str) -> None:
@@ -73,9 +86,12 @@ def _scan(scanner: CVEScanner, args: argparse.Namespace) -> int:
     write_report(_report(results, args, policy))
     if not args.quiet:
         _notes(results, policy, args)
+        if not results:
+            note(f'[WARNING] No dependencies were found in {args.file}. Files it refers to are not read')
 
     issues = getattr(results, 'input_issues', None) or []
-    nothing_checked = not results and any(i['code'] == 'non_registry_source' for i in issues)
+    elsewhere = {'non_registry_source', 'modules_not_scanned'}
+    nothing_checked = not results and any(i['code'] in elsewhere for i in issues)
     if nothing_checked or any(r.get('scan_status') in {'failed', 'partial'} for r in results):
         note('Incomplete vulnerability scan')
         return 1

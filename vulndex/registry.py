@@ -4,6 +4,7 @@ Used only to identify a package whose ecosystem was not given and to show the ne
 version. Nothing found here is evidence about vulnerabilities.
 """
 
+import json
 import re
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -12,7 +13,7 @@ from urllib.parse import quote
 
 from .cache import HOUR
 from .http import HttpClient, SourceError
-from .versions import parse_maven
+from .versions import parse_maven, parser_for
 
 NAME = 'Registry'
 _NAMES = {
@@ -121,9 +122,15 @@ class Registry:
         return Release(True, latest.lstrip('v'))
 
     def _crates_io(self, name: str, version: str) -> Release:
-        data = self._json(f'https://crates.io/api/v1/crates/{quote(name)}')
-        latest = data['crate'].get('max_stable_version') or data['crate'].get('newest_version')
-        return Release(any(v.get('num') == version for v in data['versions']), latest)
+        # The index Cargo itself reads. The web API allows one request a second, too few for a Cargo.lock.
+        lower = name.lower()
+        folder = {1: '1', 2: '2', 3: f'3/{lower[0]}'}.get(len(lower), f'{lower[:2]}/{lower[2:4]}')
+        lines = self._json(f'https://index.crates.io/{folder}/{lower}', binary=True).decode('utf-8').splitlines()
+        releases = [json.loads(line) for line in lines if line.strip()]
+        usable = [r['vers'] for r in releases if not r.get('yanked')]
+        stable = [v for v in usable if '-' not in v.split('+')[0]]
+        latest = max(stable or usable, key=parser_for('crates.io'), default=None)
+        return Release(any(r['vers'] == version for r in releases), latest)
 
     def _rubygems(self, name: str, version: str) -> Release:
         data = self._json(f'https://rubygems.org/api/v1/versions/{quote(name)}.json')

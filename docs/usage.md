@@ -59,6 +59,7 @@ vulndex scan --file requirements.txt --output excel       # 의존성 파일
 - 출처의 판정이 서로 다르면 취약한 것으로 보고 `conflict: true`와 양쪽 근거를 남깁니다.
 - `--severity LOW,HIGH`는 보고서에 표시할 등급을 선택합니다. `--fail-on HIGH`는 억제 규칙을 적용한 전체 발견을 평가합니다. 악성 패키지 기록은 등급과 관계없이 항상 위반입니다. 심각도를 모르는 항목은 비교하지 않고 건수를 표준 오류에 알립니다.
 - `upgrade_recommendation.candidate_assessments`는 조회된 권고를 기준으로 후보별 해소·잔존·판정 불가 ID를 제공합니다. 확인 가능한 후보가 없으면 최소 권장 버전은 비어 있습니다.
+- `pom.xml`의 하위 모듈은 따라가지 않습니다. 모듈이 있으면 `input_issues`에 `modules_not_scanned`로 표시하므로 모듈마다 따로 검사하세요. `requirements.txt`의 `-r`과 `-c`는 같은 폴더 아래의 파일이면 함께 읽습니다.
 - 권고의 범위를 해석할 수 없거나 운영체제 같은 조건을 확인할 수 없으면 `undetermined`에 따로 담습니다. 발견 건수에는 넣지 않습니다.
 
 ## CI에서 사용

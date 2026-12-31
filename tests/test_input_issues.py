@@ -4,6 +4,7 @@ import json
 
 import pytest
 
+from vulndex.cli import run
 from vulndex.parsers import parse_file
 
 
@@ -340,3 +341,79 @@ def test_lock_files_with_other_sources(tmp_path):
 
 def test_empty_file_has_neither(tmp_path):
     assert parse(tmp_path, 'requirements.txt', '# nothing\n') == ((), ())
+
+
+def test_pom_with_only_modules_is_not_a_clean_result(tmp_path, capsys):
+    """The dependencies are in the modules, so an empty report must not end with exit code 0."""
+    modules = '<modules><module>core</module><module>war</module></modules>'
+    parsed = parse(tmp_path, 'pom.xml', f'<project>{modules}</project>')
+    assert [(i.code, i.declared, i.blocking) for i in parsed.issues] == [('modules_not_scanned', 'core, war', False)]
+
+    with pytest.raises(SystemExit) as stopped:
+        run(['--file', str(tmp_path / 'pom.xml'), '--output', 'json'], 'vulndex scan')
+    assert stopped.value.code == 1
+    output = capsys.readouterr()
+    assert json.loads(output.out)['input_issues'][0]['code'] == 'modules_not_scanned'
+    assert 'No dependencies were found' in output.err
+
+
+def test_file_without_dependencies_says_so(tmp_path, capsys):
+    (tmp_path / 'build.gradle.kts').write_text('plugins {\n  alias(libs.plugins.ksp) apply false\n}\n')
+    run(['--file', str(tmp_path / 'build.gradle.kts'), '--output', 'json'], 'vulndex scan')
+    assert 'No dependencies were found' in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    'name, content, section',
+    [
+        ('package.json', {'dependencies': ['lodash@4.17.15']}, 'dependencies'),
+        ('package-lock.json', {'lockfileVersion': 3, 'packages': [1]}, 'packages'),
+        ('package-lock.json', {'lockfileVersion': 1, 'dependencies': 'x'}, 'dependencies'),
+        ('package.json', {'dependencies': False}, 'dependencies'),
+        ('Pipfile.lock', {'default': ['requests']}, 'default'),
+    ],
+)
+def test_wrong_type_is_an_error_and_not_an_empty_list(tmp_path, capsys, name, content, section):
+    with pytest.raises(ValueError, match=f'"{section}" is not an object'):
+        parse(tmp_path, name, content)
+    with pytest.raises(SystemExit) as stopped:
+        run(['--file', str(tmp_path / name), '--output', 'json'], 'vulndex scan')
+    assert stopped.value.code == 1
+
+
+@pytest.mark.parametrize('empty', [None, [], {}])
+def test_empty_packages_do_not_hide_the_older_list(tmp_path, empty):
+    lock = {'lockfileVersion': 2, 'packages': empty, 'dependencies': {'a': {'version': '1.2.3'}}}
+    assert found(parse(tmp_path, 'package-lock.json', lock)) == [('a', '1.2.3')]
+
+
+def test_modules_in_plugin_settings_are_not_maven_modules(tmp_path):
+    settings = '<configuration><modules><module>com.example.App</module></modules></configuration>'
+    build = f'<build><plugins><plugin>{settings}</plugin></plugins></build>'
+    assert parse(tmp_path, 'pom.xml', f'<project>{build}</project>').issues == ()
+    profile = '<profiles><profile><modules><module>extra</module></modules></profile></profiles>'
+    [issue] = parse(tmp_path, 'pom.xml', f'<project>{build}{profile}</project>').issues
+    assert (issue.code, issue.declared) == ('modules_not_scanned', 'extra')
+
+
+def test_includes_that_pip_would_reject(tmp_path):
+    lines = ['-r', '--requiremnt more.txt', '--constraints=c.txt', '--require-hashes', '--pre', '-i https://e.invalid']
+    parsed = parse(tmp_path, 'requirements.txt', '\n'.join(lines))
+    assert problems(parsed) == [
+        ('unreadable_declaration', None, f'requirements.txt:{line}', True) for line in (1, 2, 3)
+    ]
+
+
+def test_lock_file_linked_from_another_directory_is_not_read(tmp_path):
+    lock = {'lockfileVersion': 3, 'packages': {'node_modules/a': {'version': '1.2.3'}}}
+    outside = tmp_path / 'outside.json'
+    outside.write_text(json.dumps(lock), encoding='utf-8')
+    project = tmp_path / 'project'
+    project.mkdir()
+    try:
+        (project / 'package-lock.json').symlink_to(outside)
+    except OSError:
+        pytest.skip('symbolic links are not permitted here')
+    parsed = parse(project, 'package.json', {'dependencies': {'a': '^1.0.0'}})
+    assert next((i.code, i.location) for i in parsed.issues) == ('include_outside_root', 'package-lock.json')
+    assert found(parsed) == []
