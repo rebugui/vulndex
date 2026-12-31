@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Independent Software Database for CVE Scanner
+Independent Software Database for VulnDex
 
 This module defines popular independent software (not packages/libraries) 
 that have their own CPE (Common Platform Enumeration) identifiers in NVD.

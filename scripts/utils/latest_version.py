@@ -79,7 +79,7 @@ class LatestVersionFetcher:
         self.max_retries = max_retries
         self.session = requests.Session()
         self.session.headers.update({
-            'User-Agent': 'CVE-Scanner/1.0'
+            'User-Agent': 'VulnDex/1.0'
         })
     
     def _log(self, message: str):

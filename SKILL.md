@@ -1,5 +1,5 @@
 ---
-name: open-cve-scanner
+name: vulndex
 version: 1.1.0
 description: >
   오픈소스 취약점 분석 스킬. 사용자가 오픈소스 패키지 이름과 사용 중인 버전을 입력하면,
@@ -8,14 +8,14 @@ description: >
   package.json, requirements.txt 등 의존성 파일 업로드를 통한 일괄 분석도 지원한다.
   "CVE", "취약점", "vulnerability", "보안 검사", "security audit", "오픈소스 보안",
   "패키지 취약점", "의존성 검사", "dependency check" 등의 키워드가 포함된 요청에서 트리거한다.
-  cve-scanner라는 이름으로 직접 호출할 수도 있다.
+  vulndex라는 이름으로 직접 호출할 수도 있다.
 ---
 
-# CVE Scanner - 오픈소스 취약점 분석 스킬
+# VulnDex - 오픈소스 취약점 분석 스킬
 
 ## 개요
 
-CVE Scanner는 오픈소스 소프트웨어의 보안 취약점(CVE)을 분석하고 리포트를 생성하는 스킬입니다.
+VulnDex는 오픈소스 소프트웨어의 보안 취약점(CVE)을 분석하고 리포트를 생성하는 스킬입니다.
 
 ## 사용법
 
@@ -23,21 +23,21 @@ CVE Scanner는 오픈소스 소프트웨어의 보안 취약점(CVE)을 분석�
 
 ```bash
 # 기본 사용법
-cve-scanner "패키지명" "버전"
+vulndex scan "패키지명" "버전"
 
 # 예시
-cve-scanner "log4j-core" "2.14.0"
-cve-scanner "openssl" "1.1.1k" --severity HIGH,CRITICAL
-cve-scanner "spring-framework" "5.3.18" --output excel
+vulndex scan "log4j-core" "2.14.0"
+vulndex scan "openssl" "1.1.1k" --severity HIGH,CRITICAL
+vulndex scan "spring-framework" "5.3.18" --output excel
 ```
 
 ### 파일 분석
 
 ```bash
 # 의존성 파일 분석
-cve-scanner --file package.json
-cve-scanner --file requirements.txt --output json
-cve-scanner --file pom.xml --severity CRITICAL,HIGH
+vulndex scan --file package.json
+vulndex scan --file requirements.txt --output json
+vulndex scan --file pom.xml --severity CRITICAL,HIGH
 ```
 
 ### 옵션
@@ -59,8 +59,8 @@ cve-scanner --file pom.xml --severity CRITICAL,HIGH
 ### CI/CD 예시
 
 ```bash
-cve-scanner --file package.json --output sarif > cve-results.sarif
-cve-scanner --file package.json --ignore-file .cveignore --fail-on HIGH
+vulndex scan --file package.json --output sarif > cve-results.sarif
+vulndex scan --file package.json --ignore-file .cveignore --fail-on HIGH
 ```
 
 ## 지원 파일 형식
@@ -112,14 +112,14 @@ def get_fix_from_debian(cve_id):
     return None
 ```
 
-## ⚠️ 주의사항: cve-scanner CLI 정확도 한계
+## ⚠️ 주의사항: VulnDex CLI 정확도 한계
 
-`cve-scanner` CLI 도구는 NVD 키워드 검색 기반이라 npm 생태계에서 두 가지 문제가 있음:
+`vulndex` CLI 도구는 NVD 키워드 검색 기반이라 npm 생태계에서 두 가지 문제가 있음:
 
 1. **False Negative (누락)**: lodash@1.8.3에서 0건 보고했지만 실제로는 5건 존재 (Prototype Pollution). NVD CPE 매칭이 lodash 같은 오래된 패키지를 놓침.
 2. **False Positive (오탐)**: jquery@3.5.1에서 9건 보고했지만 jQuery core와 무관한 JQueryForm.com 플러그인 CVE 포함. jQuery 3.5.1은 실제로 CVE 0건. moment@2.30.1도 동일 문제 (moment 카메라 등 무관 제품 CVE 포함).
 
-**대책**: npm 패키지 분석 시 `cve-scanner` 결과를 OSV.dev API로 **반드시 교차 검증**. OSV.dev가 npm 생태계에 대해 더 정확함:
+**대책**: npm 패키지 분석 시 `vulndex` 결과를 OSV.dev API로 **반드시 교차 검증**. OSV.dev가 npm 생태계에 대해 더 정확함:
 
 ```python
 # OSV.dev 직접 조회 (정확도 우선)
@@ -213,7 +213,7 @@ Telegram은 테이블 문법을 지원하지 않아 줄바꿈이 깨진다. **�
 ### 마크다운 (웹/메신저 공유용)
 
 ```markdown
-# CVE Scanner 취약점 분석 리포트
+# VulnDex 취약점 분석 리포트
 
 ## 📦 log4j-core
 
@@ -279,7 +279,7 @@ pip install -r requirements.txt
 
 ## 정확도 검증 파이프라인 (1000개 테스트 케이스)
 
-CVE Scanner의 정확도(Precision/Recall/F1)를 검증하는 대규모 테스트 파이프라인이 포함되어 있습니다.
+VulnDex의 정확도(Precision/Recall/F1)를 검증하는 대규모 테스트 파이프라인이 포함되어 있습니다.
 
 ### 파이프라인 실행
 
@@ -341,17 +341,12 @@ python3 scripts/verify_accuracy_1000.py \
 - `references/telegram-output.md` — Telegram 전용 출력 포맷 (표 대신 bullet 리스트)
 - `references/nvd-api-batch-query.md` — NVD API 배치 조회, CPE 파싱, CVSS 심각도 추출, 한국어 설명 생성 패턴 상세
 - `references/debian-tracker-fallback.md` — NVD CPE에 고정 버전 정보 부족 시 Debian Security Tracker fallback 파싱 방법
-- `references/osv-cross-verify.md` — OSV.dev 직접 조회 사용법 및 cve-scanner CLI 정확도 비교 (npm 누락/오탐 패턴)
+- `references/osv-cross-verify.md` — OSV.dev 직접 조회 사용법 및 VulnDex CLI 정확도 비교 (npm 누락/오탐 패턴)
 
 ## 스킬 위치
 
-이 스킬의 소스 코드는 `~/.hermes/skills/open-cve-scanner/`에 위치합니다.
-실행 스크립트: `~/.hermes/skills/open-cve-scanner/cve-scanner`
-
-`cve-scanner` 명령어가 PATH에 없으면 다음으로 심볼릭 링크를 만드세요:
-```bash
-ln -sf ~/.hermes/skills/open-cve-scanner/cve-scanner ~/.local/bin/cve-scanner
-```
+이 스킬의 소스 코드는 `~/.hermes/skills/vulndex/`에 위치합니다.
+저장소 루트에서 `pipx install .`로 설치하면 `vulndex` 명령을 사용할 수 있습니다.
 
 ## 주의사항
 

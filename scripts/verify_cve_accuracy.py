@@ -45,7 +45,7 @@ class CVEAccuracyVerifier:
         # 세션 (재사용)
         self.session = requests.Session()
         self.session.headers.update({
-            'User-Agent': 'CVE-Scanner-Accuracy-Test/1.0'
+            'User-Agent': 'VulnDex-Accuracy-Test/1.0'
         })
     
     def load_scan_results(self, scan_results_file: str) -> Dict:

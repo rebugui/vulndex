@@ -1,10 +1,10 @@
 # Related Open Source Benchmark and Hardening Plan
 
-This note compares open-source vulnerability scanners that overlap with `open-cve-scanner` and turns the comparison into concrete implementation priorities.
+This note compares open-source vulnerability scanners that overlap with `VulnDex` and turns the comparison into concrete implementation priorities.
 
 ## Projects Reviewed
 
-| Project | Relevant strengths | Evidence | Implication for open-cve-scanner |
+| Project | Relevant strengths | Evidence | Implication for VulnDex |
 |---|---|---|---|
 | Trivy | Broad target coverage plus vulnerabilities, SBOM, misconfiguration, secrets, and licenses | Trivy lists container images, filesystems, Git repositories, VM images, and Kubernetes as targets, and vulnerabilities/SBOM/secrets/licenses as scanners. It also supports SARIF output for CI/code-scanning workflows. | Add CI-friendly output and policy gates first; consider SBOM/container targets later. |
 | Grype | SBOM-first workflow and broad scan target auto-detection | Grype supports images, directories, files, archives, SBOMs, and PURL/CPE package scan targets; SBOM inputs include Syft JSON, SPDX, and CycloneDX. | Add SBOM input support after dependency-file coverage stabilizes. |

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-CVE Scanner - Open Source Vulnerability Analyzer
+VulnDex - Open Source Vulnerability Analyzer
 """
 
 from semantic_version import NpmSpec, Version as SemVer
@@ -39,7 +39,7 @@ def record_source(source, status):
 
 
 class CVEScanner:
-    """Main CVE Scanner class"""
+    """Main VulnDex class"""
 
     SEVERITY_LEVELS = {
         'CRITICAL': (9.0, 10.0),
@@ -66,7 +66,7 @@ class CVEScanner:
 
     def __init__(self, cache_enabled: bool = True, api_keys: Optional[Dict[str, str]] = None,
                  quiet: bool = False, max_retries: int = 3):
-        """Initialize CVE Scanner
+        """Initialize VulnDex
 
         Args:
             cache_enabled: Enable result caching
@@ -389,7 +389,7 @@ class CVEScanner:
             f"⚠️  Package '{package_name}' not found in any ecosystem registry",
             "",
             "💡 Use --ecosystem option to specify manually:",
-            f"   cve-scanner \"{package_name}\" \"{version}\" --ecosystem <ECOSYSTEM>",
+            f"   vulndex scan \"{package_name}\" \"{version}\" --ecosystem <ECOSYSTEM>",
             "",
             "Supported ecosystems:",
             "  • npm (Node.js)",
@@ -467,7 +467,7 @@ class CVEScanner:
         """Get latest version from crates.io"""
         import requests
         url = f"https://crates.io/api/v1/crates/{package_name}"
-        resp = requests.get(url, timeout=10, headers={'User-Agent': 'CVE-Scanner'})
+        resp = requests.get(url, timeout=10, headers={'User-Agent': 'VulnDex'})
         if resp.status_code == 200:
             return resp.json().get('crate', {}).get('newest_version')
         return None

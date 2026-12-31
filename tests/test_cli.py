@@ -10,13 +10,17 @@ def test_scan_aliases_produce_equivalent_reports(monkeypatch, capsys):
     result = {"package": "example", "version": "1", "vulnerabilities": []}
     monkeypatch.setattr(cli.CVEScanner, "scan_package", lambda *args: result)
     reports = []
-    for entrypoint, prefix in [(cli.main, ["cvelens", "scan"]), (cli.legacy_main, ["cve-scanner"])]:
+    for entrypoint, prefix in [
+        (cli.main, ["vulndex", "scan"]),
+        (cli.main, ["cvelens", "scan"]),
+        (cli.legacy_main, ["cve-scanner"]),
+    ]:
         monkeypatch.setattr(sys, "argv", prefix + ["example", "1", "-o", "json", "-q"])
         assert entrypoint() is None
         report = json.loads(capsys.readouterr().out)
         del report["report_metadata"]["generated_at"]
         reports.append(report)
-    assert reports[0] == reports[1]
+    assert reports[0] == reports[1] == reports[2]
 
 
 
@@ -28,7 +32,7 @@ def test_scan_aliases_produce_equivalent_reports(monkeypatch, capsys):
 def test_invalid_inputs_rejected_before_scan(arguments, monkeypatch):
     monkeypatch.setattr(cli, "CVEScanner", lambda **kwargs: pytest.fail("unexpected scan"))
     with pytest.raises(SystemExit) as exc:
-        cli.run(arguments, "cvelens scan")
+        cli.run(arguments, "vulndex scan")
     assert exc.value.code == 2
 
 
@@ -93,7 +97,7 @@ def test_terminal_report_shows_source_failure_and_evidence(monkeypatch, capsys, 
     monkeypatch.setattr(cli.CVEScanner, "scan_package", lambda *args: result)
     monkeypatch.setenv("COLUMNS", str(width))
     with pytest.raises(SystemExit) as exc:
-        cli.run(["lodash", "4.17.15", "-q", "-o", "terminal"], "cvelens scan")
+        cli.run(["lodash", "4.17.15", "-q", "-o", "terminal"], "vulndex scan")
     assert exc.value.code == 1
     screen = capsys.readouterr().out
     for detail in ["GitHub failed", "partial", "CVE-2021-23337", "<4.17.21", "OSV"]:
@@ -110,7 +114,7 @@ def test_display_filter_preserves_policy_and_scores(monkeypatch, capsys):
                 self.filter_by_severity(findings, severity)}
     monkeypatch.setattr(cli.CVEScanner, "scan_package", scan)
     with pytest.raises(SystemExit) as exc:
-        cli.run(["demo", "1", "-s", "CRITICAL", "--fail-on", "HIGH", "-o", "json"], "cvelens scan")
+        cli.run(["demo", "1", "-s", "CRITICAL", "--fail-on", "HIGH", "-o", "json"], "vulndex scan")
     assert exc.value.code == 2
     assert json.loads(capsys.readouterr().out)["packages"][0]["vulnerabilities"] == []
     assert findings[1]["cvss_score"] is None
@@ -156,6 +160,7 @@ def test_zero_and_absent_cvss_remain_distinct():
     assert cli.CVEScanner().filter_by_severity(findings, ["MEDIUM"]) == []
     screen = render([{"name": "test", "current_version": "1", "scan_status": "complete",
                       "vulnerabilities": findings}])
+    assert screen.startswith("VulnDex")
     assert "A  CVSS 0.0" in screen and "B  CVSS unknown" in screen
 
 

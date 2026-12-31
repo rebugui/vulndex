@@ -69,7 +69,7 @@ class NVDClient:
         self.session.mount('https://', adapter)
         
         # Set headers
-        headers = {'User-Agent': 'CVE-Scanner/1.0'}
+        headers = {'User-Agent': 'VulnDex/1.0'}
         if api_key:
             headers['apiKey'] = api_key
         self.session.headers.update(headers)

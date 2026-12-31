@@ -3,7 +3,7 @@ requires = ["setuptools>=68.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "open-cve-scanner"
+name = "vulndex"
 version = "1.1.0"
 description = "Open-source vulnerability scanner that queries NVD, OSV.dev, and GitHub Advisory"
 readme = "README.md"
@@ -29,6 +29,7 @@ dev = [
 ]
 
 [project.scripts]
+vulndex = "open_cve_scanner.cli:main"
 cvelens = "open_cve_scanner.cli:main"
 cve-scanner = "open_cve_scanner.cli:legacy_main"
 

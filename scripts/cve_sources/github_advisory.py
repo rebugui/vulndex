@@ -68,7 +68,7 @@ class GitHubAdvisoryClient:
         self.session.mount('https://', adapter)
 
         headers = {
-            'User-Agent': 'CVE-Scanner/1.0',
+            'User-Agent': 'VulnDex/1.0',
             'Accept': 'application/vnd.github.v3+json'
         }
         

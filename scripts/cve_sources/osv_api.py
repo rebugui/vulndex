@@ -85,7 +85,7 @@ class OSVClient:
         adapter = requests.adapters.HTTPAdapter(pool_connections=10, pool_maxsize=10)
         self.session.mount('https://', adapter)
         self.session.headers.update({
-            'User-Agent': 'CVE-Scanner/1.0',
+            'User-Agent': 'VulnDex/1.0',
             'Content-Type': 'application/json'
         })
 

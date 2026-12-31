@@ -5,7 +5,7 @@ import textwrap
 
 def render(results):
     width = max(1, shutil.get_terminal_size().columns)
-    lines = ["CVE Lens", "─" * min(width, 60)]
+    lines = ["VulnDex", "─" * min(width, 60)]
     if not results:
         lines.append("No packages to scan.")
     for package in results:

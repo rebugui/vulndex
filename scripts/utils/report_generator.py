@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Report Generator for CVE Scanner
+Report Generator for VulnDex
 """
 
 import json
@@ -27,19 +27,20 @@ class ReportGenerator:
         """Initialize report generator"""
         pass
 
-    def _tool_version(self) -> str:
+    @staticmethod
+    def tool_version() -> str:
         """Return installed package version, or the source-tree fallback."""
         try:
-            return metadata.version('open-cve-scanner')
+            return metadata.version('vulndex')
         except metadata.PackageNotFoundError:
-            return self.FALLBACK_TOOL_VERSION
+            return ReportGenerator.FALLBACK_TOOL_VERSION
 
     def generate_markdown(self, results: List[Dict]) -> str:
         """Generate markdown report"""
         lines = []
 
         # Header
-        lines.append("# CVE Scanner 취약점 분석 리포트")
+        lines.append("# VulnDex 취약점 분석 리포트")
         lines.append("")
         lines.append(f"- **분석 일시**: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
         lines.append(f"- **분석 대상**: {len(results)}개 패키지")
@@ -165,8 +166,8 @@ class ReportGenerator:
         report = {
             'report_metadata': {
                 'generated_at': datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z'),
-                'tool': 'cve-scanner',
-                'version': self._tool_version()
+                'tool': 'vulndex',
+                'version': self.tool_version()
             },
             'packages': results
         }
@@ -278,9 +279,9 @@ class ReportGenerator:
             'runs': [{
                 'tool': {
                     'driver': {
-                        'name': 'open-cve-scanner',
-                        'informationUri': 'https://github.com/rebugui/open-cve-scanner',
-                        'version': self._tool_version(),
+                        'name': 'vulndex',
+                        'informationUri': 'https://github.com/rebugui/vulndex',
+                        'version': self.tool_version(),
                         'rules': rules,
                     }
                 },
@@ -399,7 +400,7 @@ class ReportGenerator:
 
         # Save file (timestamp prefix)
         ts = datetime.now().strftime('%Y%m%d-%H%M%S')
-        filename = f"{ts}-cve-scanner-report.xlsx"
+        filename = f"{ts}-vulndex-report.xlsx"
         wb.save(filename)
 
         return filename
@@ -442,7 +443,7 @@ class ReportGenerator:
     def generate_csv(self, results: List[Dict]) -> str:
         """Generate CSV report saved to a file. Returns the filename."""
         ts = datetime.now().strftime('%Y%m%d-%H%M%S')
-        filename = f"{ts}-cve-scanner-report.csv"
+        filename = f"{ts}-vulndex-report.csv"
 
         with open(filename, 'w', newline='', encoding='utf-8') as f:
             writer = csv.writer(f)

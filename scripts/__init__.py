@@ -1,1 +1,1 @@
-"""Open CVE Scanner package."""
+"""VulnDex package."""

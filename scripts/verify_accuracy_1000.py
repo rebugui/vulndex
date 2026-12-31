@@ -39,7 +39,7 @@ class AccuracyVerifier:
         # 세션
         self.session = requests.Session()
         self.session.headers.update({
-            'User-Agent': 'CVE-Scanner-Accuracy-Test/1.0'
+            'User-Agent': 'VulnDex-Accuracy-Test/1.0'
         })
 
         # Brave Search 경로

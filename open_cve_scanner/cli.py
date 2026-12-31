@@ -1,18 +1,17 @@
-"""Command line interface for CVE Lens."""
+"""Command line interface for VulnDex."""
 import argparse
 import sys
 import json
-from importlib.metadata import version
 from open_cve_scanner.terminal import render
 from scripts.cve_scanner import CVEScanner, ReportGenerator
 
 
 def main():
-    parser = argparse.ArgumentParser(prog="cvelens", description="CVE Lens vulnerability scanner")
-    parser.add_argument("--version", action="version", version=version("open-cve-scanner"))
+    parser = argparse.ArgumentParser(prog="vulndex", description="VulnDex vulnerability scanner")
+    parser.add_argument("--version", action="version", version=ReportGenerator.tool_version())
     parser.add_argument("command", choices=["scan"])
     parser.parse_args(sys.argv[1:2])
-    return run(sys.argv[2:], "cvelens scan")
+    return run(sys.argv[2:], "vulndex scan")
 
 
 def legacy_main():
@@ -23,7 +22,7 @@ def run(argv, prog):
     """Main entry point"""
     parser = argparse.ArgumentParser(
         prog=prog,
-        description='CVE Scanner - Open Source Vulnerability Analyzer',
+        description='VulnDex - Open Source Vulnerability Analyzer',
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=f"""
 Examples:
@@ -40,9 +39,9 @@ Examples:
     parser.add_argument('--file', '-f', help='Dependency file to scan')
     parser.add_argument('--ecosystem', '-e', help='Package ecosystem (npm, PyPI, Maven, etc.)')
     parser.add_argument('--severity', '-s', help='Severity filter (comma-separated: CRITICAL,HIGH,MEDIUM,LOW)')
-    parser.add_argument('--output', '-o', default='terminal' if prog == 'cvelens scan' and sys.stdout.isatty() else 'markdown',
+    parser.add_argument('--output', '-o', default='terminal' if prog == 'vulndex scan' and sys.stdout.isatty() else 'markdown',
                         choices=['terminal', 'markdown', 'excel', 'json', 'csv', 'sarif'],
-                        help='Output format (interactive cvelens: terminal, otherwise markdown)')
+                        help='Output format (interactive vulndex: terminal, otherwise markdown)')
     parser.add_argument('--quiet', '-q', action='store_true',
                         help='Suppress warning messages (only output results)')
     parser.add_argument('--no-cache', action='store_true', help='Disable caching')

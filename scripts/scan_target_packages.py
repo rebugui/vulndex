@@ -42,7 +42,7 @@ TARGET_PACKAGES = [
 ]
 
 print("╔══════════════════════════════════════════════════════════════╗")
-print("║    🔍 CVE Scanner - Target Software Vulnerability Scan      ║")
+print("║    🔍 VulnDex - Target Software Vulnerability Scan      ║")
 print("╚══════════════════════════════════════════════════════════════╝")
 print(f"  스캔 대상: {len(TARGET_PACKAGES)}개 소프트웨어")
 print(f"  시작 시간: {time.strftime('%Y-%m-%d %H:%M:%S')}")

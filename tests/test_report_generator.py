@@ -42,7 +42,7 @@ class TestMarkdownReport:
 
     def test_generates_markdown(self, sample_scan_results):
         report = self.gen.generate_markdown(sample_scan_results)
-        assert '# CVE Scanner' in report
+        assert '# VulnDex' in report
         assert 'lodash' in report
         assert '4.17.15' in report
         assert '4.17.21' in report
@@ -53,7 +53,7 @@ class TestMarkdownReport:
 
     def test_empty_results(self):
         report = self.gen.generate_markdown([])
-        assert '# CVE Scanner' in report
+        assert '# VulnDex' in report
         assert '0' in report
 
     def test_error_result(self):
@@ -73,7 +73,7 @@ class TestJsonReport:
         data = json.loads(report)
         assert 'report_metadata' in data
         assert 'packages' in data
-        assert data['report_metadata']['tool'] == 'cve-scanner'
+        assert data['report_metadata']['tool'] == 'vulndex'
         assert len(data['packages']) == 1
 
     def test_empty_results(self):
@@ -114,7 +114,7 @@ class TestSarifReport:
 
         assert data['version'] == '2.1.0'
         run = data['runs'][0]
-        assert run['tool']['driver']['name'] == 'open-cve-scanner'
+        assert run['tool']['driver']['name'] == 'vulndex'
         assert len(run['tool']['driver']['rules']) == 2
         assert len(run['results']) == 2
         assert run['results'][0]['locations'][0]['physicalLocation']['artifactLocation']['uri'] == 'package.json'

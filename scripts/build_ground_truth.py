@@ -37,7 +37,7 @@ class GroundTruthBuilder:
         self.session = requests.Session()
         self.session.headers.update({
             'Content-Type': 'application/json',
-            'User-Agent': 'CVE-Scanner-GroundTruth/1.0'
+            'User-Agent': 'VulnDex-GroundTruth/1.0'
         })
 
         # 결과 저장

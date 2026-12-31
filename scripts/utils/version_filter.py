@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Version Filtering Utilities for CVE Scanner
+Version Filtering Utilities for VulnDex
 Uses Hybrid Version Matcher (Rules + Regex + ML)
 """
 
