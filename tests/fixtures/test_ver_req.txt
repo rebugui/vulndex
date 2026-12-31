@@ -1,2 +1,0 @@
-my-pkg==1.0.0.post1
-other-pkg==2.0.0.dev3
