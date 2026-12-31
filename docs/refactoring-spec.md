@@ -342,7 +342,8 @@ T8의 18개 조합은 인코딩 3개와 형식 6개이며, 명령마다 반복�
 - [x] Windows에서의 설치, 업데이트, 제거
 - [x] Windows 파이프의 실제 줄 끝과 PowerShell별 저장 인코딩. JSON은 LF, CSV는 CRLF이며 `\r\r\n`은 없음
 - [x] 인덱스에서의 설치·업데이트·yank·복구와 이전 이름 설치본과의 충돌(아래 T6, T7)
-- [ ] PyPI 등록, 저작권자와 라이선스 원문. 2026-12-31에 `vulndex`는 PyPI에 없는 이름이었음. 등록하기 전에는 다른 사람이 같은 이름을 먼저 등록할 수 있음
+- [x] 저작권자(`rebugui`)와 MIT 라이선스 원문
+- [ ] PyPI 등록. 2026-12-31에 `vulndex`는 PyPI에 없는 이름이었음. 등록하기 전에는 다른 사람이 같은 이름을 먼저 등록할 수 있음
 - [x] Python 3.9.6, 3.12, 3.14.0, 3.15.0b3에서 전체 시험 통과(Claude, macOS arm64). 3.11과 3.13은 Linux arm64 컨테이너에서 통과. 3.10은 GitHub Actions에서 통과
 
 ### 구현 결과
@@ -363,4 +364,4 @@ T8의 18개 조합은 인코딩 3개와 형식 6개이며, 명령마다 반복�
 - 스캐너도 `vulndex/`로 옮겼다. `scripts.cve_scanner`는 같은 모듈을 가리킨다.
 - `setup.py`를 추가했다. 이전 빌드가 남긴 `build/lib`의 파일이 wheel에 들어가는 문제를 막기 위해서다. 나머지 설정은 `pyproject.toml`에 있다.
 - `scripts.utils.ml_version_matcher`와 `realtime_sync`는 선언되지 않은 `torch`, `aiohttp`가 있어야 가져올 수 있다. 기존과 같으며 명령은 사용하지 않는다.
-- 라이선스 원문은 저작권자를 확인해야 하므로 추가하지 않았다. `pyproject.toml`과 README에는 MIT로 적혀 있다.
+- MIT 라이선스 원문을 `LICENSE`로 추가했다. wheel에 들어가는지 자동으로 시험한다.

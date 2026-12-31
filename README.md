@@ -268,7 +268,7 @@ vulndex --version
 
 ## 라이선스
 
-MIT License
+[MIT License](https://github.com/rebugui/vulndex/blob/main/LICENSE)
 
 ## 참고 자료
 

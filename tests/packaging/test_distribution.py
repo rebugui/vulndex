@@ -54,7 +54,7 @@ def built(tmp_path_factory):
     ignore = shutil.ignore_patterns('__pycache__', '*.pyc')
     for name in (*PACKAGES, 'tools', 'tests'):
         shutil.copytree(ROOT / name, checkout / name, ignore=ignore)
-    for name in ('pyproject.toml', 'setup.py', 'MANIFEST.in', 'README.md', 'requirements.txt', 'SKILL.md'):
+    for name in ('pyproject.toml', 'setup.py', 'MANIFEST.in', 'README.md', 'LICENSE', 'requirements.txt', 'SKILL.md'):
         shutil.copy(ROOT / name, checkout / name)
     stale = checkout / 'build' / 'lib' / 'scripts'
     stale.mkdir(parents=True)
@@ -84,12 +84,23 @@ def wheel_files(path):
 def test_wheel_holds_exactly_the_approved_files(built, kind):
     files, metadata = wheel_files(built[kind])
     assert sorted(files) == sorted(APPROVED)
-    assert {m for m in metadata if not m.startswith('licenses/')} == METADATA
+    # Older setuptools put the license beside the metadata, newer ones into licenses/.
+    assert metadata - METADATA in ({'LICENSE'}, {'licenses/LICENSE'})
+    assert metadata >= METADATA
 
 
 def test_source_distribution_holds_exactly_the_approved_files(built):
     files = {n for n in built['sdist_files'] if not re.match(r'[\w.]+\.egg-info/', n)}
-    extra = {'MANIFEST.in', 'PKG-INFO', 'README.md', 'pyproject.toml', 'requirements.txt', 'setup.cfg', 'setup.py'}
+    extra = {
+        'LICENSE',
+        'MANIFEST.in',
+        'PKG-INFO',
+        'README.md',
+        'pyproject.toml',
+        'requirements.txt',
+        'setup.cfg',
+        'setup.py',
+    }
     assert files == set(APPROVED) | extra
 
 
