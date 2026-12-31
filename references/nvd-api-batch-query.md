@@ -3,18 +3,18 @@
 ## API Endpoint
 
 ```
-GET https://services.nvd.nist.gov/rest/json/cves/2.0?cveId=CVE-1,CVE-2,...
+GET https://services.nvd.nist.gov/rest/json/cves/2.0?cveIds=CVE-1,CVE-2,...
 ```
 
 ### Batch Size Limit
-- Max **50 CVE IDs** per request with `cveId` parameter
-- For 441 CVEs → 9 batches of 50 + 1 batch of 41
+- Max **100 CVE IDs** per request with the `cveIds` parameter (checked 2026-12-31: 101 IDs return HTTP 404 with an explanatory `message` header)
+- For 441 CVEs → 4 batches of 100 + 1 batch of 41
 
 ### Headers
 ```python
 req = urllib.request.Request(url, headers={"User-Agent": "Your-App-Name/1.0"})
 ```
-Rate limit: ~5 requests/second without API key, ~50 with API key.
+Rate limit: 5 requests per rolling 30 seconds without an API key, 50 with one.
 
 ### Retry Pattern
 ```python
