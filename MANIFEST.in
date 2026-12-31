@@ -1,0 +1,5 @@
+# The source distribution holds what is needed to build the wheel, nothing else.
+include README.md requirements.txt
+prune tests
+prune tools
+prune docs

@@ -1,10 +1,26 @@
 """Shared fixtures for CVE scanner tests."""
 
 import os
-import sys
+import socket
+
 import pytest
 
 FIXTURES_DIR = os.path.join(os.path.dirname(__file__), 'fixtures')
+
+
+@pytest.fixture(autouse=True)
+def isolated(monkeypatch, tmp_path_factory):
+    """No test reaches the network, the user's cache or the user's API keys."""
+
+    def refuse(*args, **kwargs):
+        raise OSError('network access is blocked in tests')
+
+    monkeypatch.setattr(socket.socket, 'connect', refuse)
+    monkeypatch.setattr(socket, 'getaddrinfo', refuse)
+    monkeypatch.setenv('VULNDEX_CACHE_DIR', str(tmp_path_factory.mktemp('cache')))
+    monkeypatch.setenv('VULNDEX_DATA_DIR', str(tmp_path_factory.mktemp('data')))
+    for name in ('NVD_API_KEY', 'GITHUB_TOKEN'):
+        monkeypatch.delenv(name, raising=False)
 
 
 @pytest.fixture

@@ -1,0 +1,109 @@
+{
+  "report_metadata": {
+    "generated_at": "<UTC TIME>",
+    "tool": "vulndex",
+    "version": "<TOOL VERSION>",
+    "schema_version": "1.1"
+  },
+  "packages": [
+    {
+      "name": "demo-패키지",
+      "current_version": "1.5.0",
+      "latest_version": "3.2.0",
+      "ecosystem": "npm",
+      "total_cves": 3,
+      "severity_summary": {
+        "CRITICAL": 0,
+        "HIGH": 1,
+        "MEDIUM": 0,
+        "LOW": 0,
+        "NONE": 1
+      },
+      "vulnerabilities": [
+        {
+          "cve_id": "CVE-2050-0001",
+          "osv_id": "GHSA-aaaa-bbbb-cccc",
+          "ghsa_id": "GHSA-aaaa-bbbb-cccc",
+          "aliases": [
+            "CVE-2050-0001",
+            "GHSA-aaaa-bbbb-cccc"
+          ],
+          "cvss_score": 7.5,
+          "severity": null,
+          "cvss_vector": null,
+          "description": "설명, \"따옴표\"와 한글 🔒 text",
+          "affected_versions": ">=1.0.0, <2.0.0 | >=3.0.0, <3.1.0",
+          "fixed_version": "2.0.0",
+          "references": [
+            "https://example.invalid/advisory"
+          ],
+          "published_date": "2050-01-02",
+          "canonical_id": "CVE-2050-0001",
+          "sources": [
+            "OSV"
+          ]
+        },
+        {
+          "cve_id": "CVE-2050-0002",
+          "osv_id": "GHSA-aaaa-bbbb-cccc",
+          "ghsa_id": "GHSA-aaaa-bbbb-cccc",
+          "aliases": [
+            "CVE-2050-0002",
+            "GHSA-aaaa-bbbb-cccc"
+          ],
+          "cvss_score": 0.0,
+          "severity": null,
+          "cvss_vector": null,
+          "description": "zero score",
+          "affected_versions": ">=1.0.0, <2.0.0 | >=3.0.0, <3.1.0",
+          "fixed_version": null,
+          "references": [
+            "https://example.invalid/advisory"
+          ],
+          "published_date": "2050-01-02",
+          "canonical_id": "CVE-2050-0002",
+          "sources": [
+            "OSV"
+          ]
+        },
+        {
+          "cve_id": "CVE-2050-0003",
+          "osv_id": "GHSA-aaaa-bbbb-cccc",
+          "ghsa_id": "GHSA-aaaa-bbbb-cccc",
+          "aliases": [
+            "CVE-2050-0003",
+            "GHSA-aaaa-bbbb-cccc"
+          ],
+          "cvss_score": null,
+          "severity": null,
+          "cvss_vector": null,
+          "description": "line one\nline two",
+          "affected_versions": null,
+          "fixed_version": "2.0.0",
+          "references": [
+            "https://example.invalid/advisory"
+          ],
+          "published_date": "2050-01-02",
+          "canonical_id": "CVE-2050-0003",
+          "sources": [
+            "OSV"
+          ]
+        }
+      ],
+      "upgrade_recommendation": {
+        "minimum_safe_version": "3.2.0",
+        "candidate_assessments": {},
+        "latest_version": "3.2.0",
+        "urgency": "HIGH",
+        "critical_high_count": 1
+      },
+      "errors": [],
+      "source_status": {
+        "OSV": "complete",
+        "GitHub": "complete"
+      },
+      "scan_status": "complete",
+      "dependency_file": "package.json"
+    }
+  ]
+}

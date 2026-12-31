@@ -1,0 +1,64 @@
+{
+  "report_metadata": {
+    "generated_at": "<UTC TIME>",
+    "tool": "vulndex",
+    "version": "<TOOL VERSION>",
+    "schema_version": "1.1"
+  },
+  "packages": [
+    {
+      "name": "demo-partial-high",
+      "current_version": "1.5.0",
+      "latest_version": "3.2.0",
+      "ecosystem": "npm",
+      "total_cves": 1,
+      "severity_summary": {
+        "CRITICAL": 1,
+        "HIGH": 0,
+        "MEDIUM": 0,
+        "LOW": 0,
+        "NONE": 0
+      },
+      "vulnerabilities": [
+        {
+          "cve_id": "CVE-2050-0004",
+          "osv_id": "GHSA-aaaa-bbbb-cccc",
+          "ghsa_id": "GHSA-aaaa-bbbb-cccc",
+          "aliases": [
+            "CVE-2050-0004",
+            "GHSA-aaaa-bbbb-cccc"
+          ],
+          "cvss_score": 9.8,
+          "severity": null,
+          "cvss_vector": null,
+          "description": "설명, \"따옴표\"와 한글 🔒 text",
+          "affected_versions": ">=1.0.0, <2.0.0 | >=3.0.0, <3.1.0",
+          "fixed_version": "2.0.0",
+          "references": [
+            "https://example.invalid/advisory"
+          ],
+          "published_date": "2050-01-02",
+          "canonical_id": "CVE-2050-0004",
+          "sources": [
+            "OSV"
+          ]
+        }
+      ],
+      "upgrade_recommendation": {
+        "minimum_safe_version": "3.2.0",
+        "candidate_assessments": {},
+        "latest_version": "3.2.0",
+        "urgency": "HIGH",
+        "critical_high_count": 1
+      },
+      "errors": [
+        "GitHub vulnerability lookup failed"
+      ],
+      "source_status": {
+        "OSV": "complete",
+        "GitHub": "failed"
+      },
+      "scan_status": "partial"
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "version": "<TOOL VERSION>",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "vulndex",
+          "informationUri": "https://github.com/rebugui/vulndex",
+          "version": "<TOOL VERSION>",
+          "rules": []
+        }
+      },
+      "artifacts": [
+        {
+          "location": {
+            "uri": "demo-failed"
+          }
+        }
+      ],
+      "results": []
+    }
+  ]
+}
