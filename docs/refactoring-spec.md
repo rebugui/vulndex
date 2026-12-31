@@ -197,7 +197,7 @@ tests/
 
 표준 출력이 터미널이 아닐 때 **프로세스가 표준 출력으로 보내는 바이트를 BOM 없는 UTF-8로 고정**한다. 터미널에 직접 출력할 때는 바꾸지 않는다.
 
-- 보장 대상은 프로세스가 내보내는 바이트다. 셸이 저장한 파일은 보장하지 않는다. Windows PowerShell 5.1의 `>`는 받은 출력을 다른 인코딩으로 다시 저장할 수 있다. 이 동작은 이번 조사에서 실행해 확인하지 않았다.
+- 보장 대상은 프로세스가 내보내는 바이트다. 셸이 저장한 파일은 보장하지 않는다. Windows PowerShell 5.1의 `>`는 받은 출력을 다른 인코딩으로 다시 저장할 수 있다. GitHub의 `windows-latest`에서 확인한 결과 5.1은 UTF-16으로 저장하면서 한글을 깨뜨렸고, PowerShell 7은 UTF-8 바이트를 그대로 저장했다(**실행**).
 - 시험은 자식 프로세스의 표준 출력을 바이트로 받아 확인한다. 콘솔 화면이나 셸이 저장한 파일로 판단하지 않는다.
 - 설정은 세 명령의 진입점에서만 한다. `run()`을 직접 호출하는 코드의 스트림은 바꾸지 않는다.
 - BOM이 없는 CSV를 한국어 Excel에서 바로 열면 한글이 깨질 수 있다. 릴리스 노트에서 UTF-8을 지정해 가져오거나 `--output excel`을 사용하도록 안내한다.
@@ -334,14 +334,16 @@ T8의 18개 조합은 인코딩 3개와 형식 6개이며, 명령마다 반복�
 - [x] 세 인코딩과 여섯 형식의 파이프 출력(Codex, macOS에서 모의)
 - [x] 탐색 문제의 합성 재현과 공개 API 형식 확인(Claude, [탐색 명세 2절](cve-lookup-spec.md#2-현재-방식과-확인된-문제))
 
-### 확인하지 못한 항목
+### 설계할 때 확인하지 못한 항목
 
-- [ ] GitHub Actions 실행
-- [ ] Windows에서의 설치, 업데이트, 제거
-- [ ] Windows 파이프의 실제 줄 끝과 PowerShell별 저장 인코딩
+체크한 항목은 구현한 뒤 확인했다.
+
+- [x] GitHub Actions 실행(2026-12-31, PR #1). Ubuntu의 Python 3.9~3.15와 macOS, Windows의 3.13에서 전체 시험 통과
+- [x] Windows에서의 설치, 업데이트, 제거
+- [x] Windows 파이프의 실제 줄 끝과 PowerShell별 저장 인코딩. JSON은 LF, CSV는 CRLF이며 `\r\r\n`은 없음
 - [x] 인덱스에서의 설치·업데이트·yank·복구와 이전 이름 설치본과의 충돌(아래 T6, T7)
 - [ ] PyPI 이름 등록 가능 여부, 저작권자와 라이선스 원문
-- [x] Python 3.9.6, 3.12, 3.14.0, 3.15.0b3에서 전체 시험 통과(Claude, macOS arm64). 3.11과 3.13은 Linux arm64 컨테이너에서 통과. 3.10과 3.15 정식판은 실행하지 않음
+- [x] Python 3.9.6, 3.12, 3.14.0, 3.15.0b3에서 전체 시험 통과(Claude, macOS arm64). 3.11과 3.13은 Linux arm64 컨테이너에서 통과. 3.10은 GitHub Actions에서 통과
 
 ### 구현 결과
 
@@ -349,10 +351,10 @@ T8의 18개 조합은 인코딩 3개와 형식 6개이며, 명령마다 반복�
 | --- | --- |
 | T1, T2, T3, T4, T8 | `tests/contracts/`에서 자동 시험. T8은 세 명령, 세 인코딩, 여섯 형식의 54개 조합을 자식 프로세스로 실행 |
 | T5 | `tests/packaging/`에서 자동 시험. 허용 목록은 `wheel_files.txt` |
-| T6, T7 | macOS arm64(pipx 1.17.10, uv 0.11.26)와 Linux arm64(pipx 1.22.0, uv 0.14.0)에서 로컬 인덱스로 모든 단계 통과. 보고서 파일 유지. **Windows는 실행하지 않음** |
+| T6, T7 | macOS arm64(pipx 1.17.10, uv 0.11.26)와 Linux arm64(pipx 1.22.0, uv 0.14.0)에서 로컬 인덱스로 모든 단계 통과. 보고서 파일 유지. Ubuntu와 Windows에서는 `tests/packaging/install_cycle.py`를 CI에서 실행해 통과. 이 자동 시험에는 두 도구를 섞어 설치하는 경우가 없음 |
 | T7의 충돌 메시지 | uv는 종료 코드 2와 `Executables already exist: cve-scanner, cvelens`를 내고 설치하지 않음. pipx는 종료 코드 0으로 끝나지만 이미 있는 두 명령을 바꾸지 않아 **`vulndex`만 새 버전이 되고 나머지는 이전 버전으로 남음** |
 | 로컬 설치 | 빌드한 wheel을 uv와 pipx로 설치해 명령 실행과 제거 확인 |
-| CI | `ubuntu-24.04`로 고정. `ubuntu-26.04`용 Python 3.9가 제공되지 않음(**조회**). Python 3.13~3.15, Windows, macOS 추가. **아직 GitHub에서 실행하지 않음** |
+| CI | `ubuntu-24.04`로 고정. `ubuntu-26.04`용 Python 3.9가 제공되지 않음(**조회**). Python 3.13~3.15, Windows, macOS 추가. 모든 작업이 통과함 |
 | 배포 | `.github/workflows/release.yml` 작성. 태그를 올려야 실행되며 PyPI의 Trusted Publisher와 `pypi` 환경 설정이 필요. **게시하지 않음** |
 
 달라진 점은 다음과 같다.
