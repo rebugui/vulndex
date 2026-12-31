@@ -4,6 +4,7 @@ import json
 
 import pytest
 
+from vulndex.cli import run
 from vulndex.parsers import parse_file
 
 
@@ -340,3 +341,23 @@ def test_lock_files_with_other_sources(tmp_path):
 
 def test_empty_file_has_neither(tmp_path):
     assert parse(tmp_path, 'requirements.txt', '# nothing\n') == ((), ())
+
+
+def test_pom_with_only_modules_is_not_a_clean_result(tmp_path, capsys):
+    """The dependencies are in the modules, so an empty report must not end with exit code 0."""
+    modules = '<modules><module>core</module><module>war</module></modules>'
+    parsed = parse(tmp_path, 'pom.xml', f'<project>{modules}</project>')
+    assert [(i.code, i.declared, i.blocking) for i in parsed.issues] == [('modules_not_scanned', 'core, war', False)]
+
+    with pytest.raises(SystemExit) as stopped:
+        run(['--file', str(tmp_path / 'pom.xml'), '--output', 'json'], 'vulndex scan')
+    assert stopped.value.code == 1
+    output = capsys.readouterr()
+    assert json.loads(output.out)['input_issues'][0]['code'] == 'modules_not_scanned'
+    assert 'No dependencies were found' in output.err
+
+
+def test_file_without_dependencies_says_so(tmp_path, capsys):
+    (tmp_path / 'build.gradle.kts').write_text('plugins {\n  alias(libs.plugins.ksp) apply false\n}\n')
+    run(['--file', str(tmp_path / 'build.gradle.kts'), '--output', 'json'], 'vulndex scan')
+    assert 'No dependencies were found' in capsys.readouterr().err

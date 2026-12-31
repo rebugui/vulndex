@@ -73,9 +73,12 @@ def _scan(scanner: CVEScanner, args: argparse.Namespace) -> int:
     write_report(_report(results, args, policy))
     if not args.quiet:
         _notes(results, policy, args)
+        if not results:
+            note(f'[WARNING] No dependencies were found in {args.file}. Files it refers to are not read')
 
     issues = getattr(results, 'input_issues', None) or []
-    nothing_checked = not results and any(i['code'] == 'non_registry_source' for i in issues)
+    elsewhere = {'non_registry_source', 'modules_not_scanned'}
+    nothing_checked = not results and any(i['code'] in elsewhere for i in issues)
     if nothing_checked or any(r.get('scan_status') in {'failed', 'partial'} for r in results):
         note('Incomplete vulnerability scan')
         return 1

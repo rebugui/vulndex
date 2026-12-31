@@ -7,10 +7,12 @@ from urllib.parse import unquote
 import pytest
 
 from tests.fakes import FakeHttp, github_record, osv_record, osv_server, ruby_archive, scanner
+from vulndex.cache import NoCache
 from vulndex.evaluate import evaluate_cpe, evaluate_github, evaluate_osv
 from vulndex.grouping import group
 from vulndex.http import Reply
 from vulndex.model import Advisory, Component, Evaluation, Severity
+from vulndex.registry import Registry
 from vulndex.reports import ReportGenerator, terminal
 
 VECTOR = 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H'
@@ -125,6 +127,17 @@ def test_conflicting_sources_keep_both_sides():
 
 
 class TestIdentity:
+    @pytest.mark.parametrize(
+        'name, path', [('a', '1/a'), ('Ab', '2/ab'), ('abc', '3/a/abc'), ('Serde_json', 'se/rd/serde_json')]
+    )
+    def test_newest_crate_comes_from_the_cargo_index(self, name, path):
+        releases = [('1.0.9', False), ('1.0.10', False), ('2.0.0-rc.1', False), ('1.0.11', True)]
+        index = '\n'.join(json.dumps({'name': name, 'vers': v, 'yanked': y}) for v, y in releases)
+        http = FakeHttp(registry=lambda url, p, b: index.encode())
+        release = Registry(http, NoCache()).lookup('crates.io', name, '1.0.11').release
+        assert release == (True, '1.0.10')
+        assert http.requests[0][1] == f'https://index.crates.io/{path}'
+
     def test_similar_names_do_not_choose_an_ecosystem(self):
         versions = {'versions': {'1.0.0': {}}, 'dist-tags': {'latest': '1.0.0'}}
 

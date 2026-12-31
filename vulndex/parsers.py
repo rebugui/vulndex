@@ -354,6 +354,10 @@ def read_pom(path: Path) -> Iterator[Entry]:
         if value_of(element, 'scope') != 'import':
             managed[value_of(element, 'groupId'), value_of(element, 'artifactId')] = value_of(element, 'version')
 
+    modules = [(e.text or '').strip() for e in project.iter('module')]
+    if modules:
+        yield _uncovered('modules_not_scanned', None, ', '.join(dict.fromkeys(modules)), path.name)
+
     declarations = project.findall('dependencies/dependency')
     declarations += project.findall('profiles/profile/dependencies/dependency')
     for element in declarations:
