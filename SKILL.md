@@ -71,6 +71,9 @@ JSON이 없거나 깨졌거나 `packages`가 없으면 검사 실패로 보고 �
 - `failed`이면 `error_codes`로 다음 행동을 정한다. `version_unresolved`는 잠금 파일이나 정확한 버전을,
   `ecosystem_ambiguous`와 `package_ambiguous`는 `errors`에 나온 후보 중 선택을 사용자에게 요청한다.
   `database_missing`과 `database_stale`은 데이터베이스 갱신이 필요하다는 뜻이다. 다른 코드는 `errors`를 전달한다.
+- `dpkg -l`이나 배너에서 얻은 버전이 거부되면 `errors`에 나온 원래 버전으로 다시 검사한다. 이때 배포판이 번호를 바꾸지 않고
+  이미 고쳤을 수 있으므로, 발견 항목을 배포판의 보안 공지에서 확인해야 한다고 알린다.
+- Java와 운영체제는 조회에 성공해도 `partial`이다. 건수가 적어도 안전하다고 하지 않고 `errors`의 이유를 전달한다.
 - `source_status`의 `GitHub: skipped`는 토큰이 없어 선택 출처를 생략했다는 뜻이다. 오류가 아니다.
 - `--offline` 결과에는 PHP와 Ruby 커뮤니티가 따로 발행한 권고가 빠져 있다. 이 두 생태계를 오프라인으로 검사했다면 이 사실을 알린다.
 - `undetermined`는 해당 여부를 확인하지 못한 항목이다. 취약점 수에 더하지 말고 건수와 ID를 따로 알린다.

@@ -4,8 +4,12 @@ import io
 import json
 import os
 import shutil
+import sqlite3
 import sys
+import threading
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 
 import pytest
 
@@ -92,7 +96,84 @@ def test_failed_update_keeps_the_previous_data(store, damage):
     bucket.records['A'] = (NOW + 1, 'broken')
     assert update(store, 'npm', bucket).error.startswith('http_500')
     assert contents(store) == before
-    assert [p.name for p in store.directory.iterdir()] == ['npm.sqlite']
+    assert sorted(p.name for p in store.directory.iterdir()) == ['.npm.lock', 'npm.sqlite']
+
+
+def test_slow_full_download_does_not_undo_a_newer_update(store):
+    """Update B starts while A is downloading. It has to wait, and the record it brings has to stay."""
+    bucket = Bucket({'A': (1, osv_record('A'))})
+    update(store, 'npm', bucket)
+    downloading, waiting = threading.Event(), threading.Event()
+
+    def slow(data):
+        downloading.set()
+        assert waiting.wait(10)
+        bucket.records['B'] = (NOW + 1, osv_record('B'))  # published after A read the archive
+        return data
+
+    bucket.damage = slow
+    with ThreadPoolExecutor(2) as executor:
+        first = executor.submit(update, store, 'npm', bucket, True)
+        assert downloading.wait(10)
+        second = executor.submit(update, store, 'npm', bucket, False, waiting.set)
+        assert (first.result(20).result, second.result(20).result) == ('downloaded', 'updated')
+    assert [r['id'] for r in contents(store)['demo']] == ['A', 'B']
+
+
+def test_damaged_index_or_missing_record_is_not_an_empty_answer(store):
+    records = {f'R{n}': (1, osv_record(f'R{n}', f'package-{n}')) for n in range(2000)}
+    update(store, 'npm', Bucket(records))
+    path = store.path('npm')
+    intact = path.read_bytes()
+    with closing(sqlite3.connect(path)) as connection:
+        size = connection.execute('PRAGMA page_size').fetchone()[0]
+    leaves = [
+        start
+        for start in range(size, len(intact), size)
+        if intact[start] == 10 and intact.count(b'package-', start, start + size) > 20  # 10: leaf page of an index
+    ]
+    assert leaves
+    damaged = bytearray(intact)
+    damaged[leaves[0] + 4] ^= 0x40  # number of entries on this page
+    path.write_bytes(damaged)
+    assert store.status('npm').state == 'damaged'
+
+    path.write_bytes(intact)
+    with closing(sqlite3.connect(path)) as connection:
+        connection.execute("DELETE FROM records WHERE id = 'R7'")
+        connection.commit()
+    assert [r['id'] for r in store.records('npm', ['package-8'])['package-8']] == ['R8']
+    with pytest.raises(DatabaseError) as error:
+        store.records('npm', ['package-7'])
+    assert error.value.code == 'database_damaged'
+
+
+def set_checked(store, value):
+    with closing(sqlite3.connect(store.path('npm'))) as connection:
+        connection.execute("UPDATE meta SET value = ? WHERE key = 'checked'", (value,))
+        connection.commit()
+
+
+def test_time_in_the_future_is_not_recent(store):
+    bucket = Bucket({'A': (1, osv_record('A'))})
+    update(store, 'npm', bucket)
+    set_checked(store, str(NOW + 365 * 86400))
+    assert store.status('npm', max_age=1000).state == 'stale'
+    bucket.records['B'] = (NOW + 1, osv_record('B'))
+    assert update(store, 'npm', bucket).result == 'downloaded'  # asking for changes would find none
+    assert store.status('npm').state == 'current' and len(contents(store)['demo']) == 2
+    set_checked(store, str(NOW + 60))  # clocks are never exactly equal
+    assert store.status('npm').state == 'current'
+
+
+@pytest.mark.parametrize('value', ['bad', 'nan', 'inf', '1e300', None])
+def test_unreadable_time_is_damage_and_an_update_repairs_it(store, value):
+    bucket = Bucket({'A': (1, osv_record('A'))})
+    update(store, 'npm', bucket)
+    set_checked(store, value)
+    assert store.status('npm').state == 'damaged'
+    assert update(store, 'npm', bucket).result == 'downloaded'
+    assert store.status('npm').state == 'current'
 
 
 def test_size_limits(store, monkeypatch):

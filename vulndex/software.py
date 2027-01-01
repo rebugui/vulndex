@@ -7,7 +7,21 @@ in this table is reported as ``cpe_unmapped`` instead of being guessed.
 import re
 from typing import NamedTuple, Optional
 
+from .model import SOFTWARE
+from .versions import parser_for
+
 CHECKED = '2026-12-31'
+
+
+# NVD does not list every affected version of these, so a low count says little.
+INCOMPLETE = {
+    # Oracle names only the releases it supports on the day of the advisory: 17.0.8, but not 17.0.2.
+    **dict.fromkeys(('java', 'openjdk'), 'only_supported_releases_listed'),
+    # Vulnerabilities of a distribution are recorded per package, and ESXi updates as "7.0 update_3".
+    **dict.fromkeys(
+        ('ubuntu', 'centos', 'debian', 'redhat', 'fedora', 'alpine', 'vmware'), 'operating_system_not_covered'
+    ),
+}
 
 
 class Software(NamedTuple):
@@ -36,7 +50,55 @@ class Software(NamedTuple):
         portable = re.fullmatch(r'(\d[\d.]*)(p\d+)', version) if self.name == 'openssh' else None
         if portable:
             version, update = portable.groups()
+        if self.name == 'minio':
+            version = re.sub(r'^release\.', '', version.lower()).replace(':', '-')
         return [f'cpe:2.3:{cpe}:{_escape(version)}:{update}:*:*:*:*:*:*' for cpe in self.cpes]
+
+
+def unreadable_version(software: Software, version: str) -> Optional[str]:
+    """Why this version cannot be compared with advisories, or None when it can.
+
+    Packages and banners add their own text: "1:9.2p1-2+deb12u2", "nginx/1.22.1", "1.0.2k-fips". No range
+    would match, and the result would look safe. The upstream release is only suggested: a distribution
+    may have fixed the vulnerabilities of that release without changing the number.
+    """
+    if software.name in INCOMPLETE:
+        return None  # never reported as complete
+    parse = parser_for(SOFTWARE, software.name)
+    try:
+        parse(version)
+        return None
+    except ValueError:
+        pass
+    reason = f"'{version}' is not a release number of {software.name} that advisories use"
+    if software.name == 'mariadb':
+        version = re.sub(r'^5\.5\.5-(?=\d)', '', version)  # sent by servers for old clients
+    match = re.fullmatch(
+        r'(?:\d+:)?(?:[A-Za-z][A-Za-z ]*[/_ -]?)?(v?\d+(?:\.\d+)+(?:p\d+|[a-z]{1,2}(?![a-z0-9]))?)(?:[-+~_ (].*|\.windows.*|)',
+        version,
+    )
+    if not match or _NOT_FINAL.match(version, match.end(1)):
+        return reason
+    release = match.group(1)
+    try:
+        parse(release)
+    except ValueError:
+        return reason
+    return (
+        f'{reason}. The upstream release seems to be {release}: scan that. '
+        'A distribution may have fixed some of its vulnerabilities without changing this number'
+    )
+
+
+# The text after the number shows that it is a prerelease, a patch level, a range or one of several versions.
+_NOT_FINAL = re.compile(
+    r'[-+~_ .]*[mp]\d'
+    r'|.*(?<![a-z])(?:alpha|beta|rc|ea|dev|pre|preview|snapshot|milestone)(?![a-z])'
+    r'|.*\s(?:or|and|to|through|until)\s'
+    r'|.*(?:,\s*v?\d|\|)'
+    r'|\s+[-<>=^~]',
+    re.IGNORECASE,
+)
 
 
 def _escape(text: str) -> str:

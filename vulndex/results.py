@@ -189,13 +189,25 @@ def scan_status(results: Sequence[SourceResult]) -> str:
     return 'partial' if usable else 'failed'
 
 
+_EXPLANATIONS = {
+    'only_supported_releases_listed': (
+        'NVD lists only the Java releases that were supported when an advisory appeared, '
+        'so findings are missing for older updates'
+    ),
+    'operating_system_not_covered': (
+        'NVD does not describe vulnerabilities per operating system release. Scan the installed software, '
+        "or use the distribution's own security tracker"
+    ),
+}
+
+
 def _errors(results: Sequence[SourceResult]) -> tuple[list[str], list[str]]:
     messages, codes = [], []
     for result in results:
         if result.role == OPTIONAL or result.status == COMPLETE:
             continue
         outcome = 'failed' if result.status == FAILED else 'incomplete'
-        messages.append(f'{result.source} vulnerability lookup {outcome}')
+        messages.append(_EXPLANATIONS.get(result.detail or '') or f'{result.source} vulnerability lookup {outcome}')
         codes.append(result.detail or f'source_{result.status}')
     return messages, codes
 

@@ -8,7 +8,7 @@ import pytest
 
 from tests.fakes import FakeHttp, github_record, osv_record, osv_server, ruby_archive, scanner
 from vulndex.cache import NoCache
-from vulndex.evaluate import evaluate_cpe, evaluate_github, evaluate_osv
+from vulndex.evaluate import evaluate_cpe, evaluate_cve_record, evaluate_github, evaluate_osv
 from vulndex.grouping import group
 from vulndex.http import Reply
 from vulndex.model import Advisory, Component, Evaluation, Severity
@@ -679,6 +679,124 @@ class TestSoftware:
         assert self.one(scan(http, 'dotnet', '8.0.3', None)) != 'affected'
         sdk = scan(http, 'dotnet', '8.0.204', None)
         assert (sdk['scan_status'], sdk['error_codes']) == ('failed', ['version_unresolved'])
+
+    @pytest.mark.parametrize(
+        'name, version, release',
+        [
+            ('openssh', '1:9.2p1-2+deb12u2', '9.2p1'),
+            ('openssh', '8.7p1-38.el9', '8.7p1'),
+            ('openssl', '1.0.2k-fips', '1.0.2k'),
+            ('openssl', '3.0.11-1~deb12u2', '3.0.11'),
+            ('openssl', 'OpenSSL 3.0.2 15 Mar 2022', '3.0.2'),
+            ('nginx', 'nginx/1.22.1', '1.22.1'),
+            ('mariadb', '10.11.6-MariaDB', '10.11.6'),
+            ('mariadb', '5.5.5-10.11.6-MariaDB', '10.11.6'),
+            ('golang', 'go1.21.5', '1.21.5'),
+            ('git', '2.39.2.windows.1', '2.39.2'),
+            ('nexus3', '3.68.1-02', '3.68.1'),
+            # Not the release itself, so nothing is suggested.
+            ('tomcat', '9.0.0-M1', None),
+            ('bind', '9.11.4-P2', None),
+            ('postgresql', '16beta1', None),
+            ('redis', '1.2 - 2.0', None),
+            ('redis', '>=7.0', None),
+            ('redis', '7.0.0 (rc1)', None),
+            ('redis', '7.0.0 or 8.0.0', None),
+            ('redis', '7.0.0, 8.0.0', None),
+            ('openssh', 'OpenSSH_9.2p1 Debian-2+deb12u2, OpenSSL 3.0.11', '9.2p1'),
+        ],
+    )
+    def test_versions_of_packages_and_banners_never_look_safe(self, name, version, release):
+        http = FakeHttp()
+        result = scan(http, name, version, None)
+        assert (result['scan_status'], result['total_cves']) == ('failed', None)
+        assert result['error_codes'] == ['version_unresolved'] and http.requests == []
+        if release:
+            assert f'seems to be {release}: scan that' in result['errors'][0]
+        else:
+            assert 'seems to be' not in result['errors'][0]
+
+    @pytest.mark.parametrize(
+        'name, version, code',
+        [
+            ('java', '17.0.2', 'only_supported_releases_listed'),
+            ('java', '1.8.0_392', 'only_supported_releases_listed'),
+            ('debian', '12', 'operating_system_not_covered'),
+            ('esxi', '7.0.3', 'operating_system_not_covered'),
+        ],
+    )
+    def test_products_that_nvd_lists_in_part_are_never_complete(self, name, version, code):
+        result = scan(FakeHttp(nvd=self.nvd()), name, version, None)
+        assert (result['scan_status'], result['total_cves'], result['error_codes']) == ('partial', 0, [code])
+        assert 'NVD' in result['errors'][0] and 'lookup' not in result['errors'][0]
+
+    @pytest.mark.parametrize(
+        'version, expected',
+        [
+            ('1.7.35', 'affected'),
+            ('1.7.36', 'not_affected'),
+            ('2.0.12', 'affected'),
+            ('2.1.0', 'not_affected'),
+            ('3.0.0', 'affected'),
+        ],
+    )
+    def test_ranges_written_as_text(self, version, expected):
+        texts = ('< 1.7.36', '>= 2.0.0, < 2.0.13', '= 3.0.0')
+        circl = self.circl(
+            *({'version': t, 'status': 'affected'} for t in texts), vendor='containerd', product='containerd'
+        )
+        result = scan(FakeHttp(nvd=self.nvd(), circl=circl), 'containerd', version, None)
+        assert result['scan_status'] == 'complete' and result['undetermined'] == []
+        assert self.one(result) == expected
+        if version == '1.7.35':
+            assert result['vulnerabilities'][0]['fixed_version'] == '1.7.36'
+
+    @pytest.mark.parametrize('default', ['affected', 'unknown', 'unaffected', None])
+    def test_an_explicit_default_wins_over_text(self, default):
+        affected = {'vendor': 'd', 'product': 'd', 'versions': [{'version': '< 2.0.0', 'status': 'affected'}]}
+        if default:
+            affected['defaultStatus'] = default
+        record = {'containers': {'cna': {'affected': [affected]}}}
+        expected = {'affected': 'affected', 'unknown': 'undetermined'}.get(default, 'not_affected')
+        assert evaluate_cve_record(record, ['d/d'], '3.0.0', 'redis').verdict == expected
+
+    def test_prereleases_are_not_compared_with_each_other(self):
+        entry = {'version': '17-ea1', 'lessThan': '17-ea3', 'status': 'affected', 'versionType': 'custom'}
+        record = {'containers': {'cna': {'affected': [{'vendor': 'd', 'product': 'd', 'versions': [entry]}]}}}
+        assert evaluate_cve_record(record, ['d/d'], '17-ea2', 'java').verdict == 'undetermined'
+
+    def test_unreadable_text_stays_undetermined(self):
+        circl = self.circl({'version': '< the fix', 'status': 'affected'}, vendor='containerd', product='containerd')
+        result = scan(FakeHttp(nvd=self.nvd(), circl=circl), 'containerd', '1.7.35', None)
+        assert result['total_cves'] == 0 and len(result['undetermined']) == 1
+
+    @pytest.mark.parametrize(
+        'version, expected',
+        [('3.6.9', 'not_affected'), ('3.7.0', 'affected'), ('3.7.9', 'affected'), ('3.8.0', 'not_affected')],
+    )
+    def test_prereleases_as_limits_of_a_range(self, version, expected):
+        circl = self.circl(
+            {'version': '>=3.7.0-ea.1, <3.8.0-rc.2', 'status': 'affected'}, vendor='traefik', product='traefik'
+        )
+        result = scan(FakeHttp(nvd=self.nvd(), circl=circl), 'traefik', version, None)
+        assert self.one(result) == expected and result['undetermined'] == []
+
+    @pytest.mark.parametrize(
+        'version, expected',
+        [
+            ('RELEASE.2023-11-20T22-40-07Z', 'affected'),
+            ('2023-11-20T22:40:07Z', 'affected'),
+            ('RELEASE.2024-01-31T20-20-33Z', 'not_affected'),
+        ],
+    )
+    def test_minio_releases_are_dates(self, version, expected):
+        circl = self.circl(
+            {'version': '< RELEASE.2024-01-31T20-20-33Z', 'status': 'affected'}, vendor='minio', product='minio'
+        )
+        http = FakeHttp(nvd=self.nvd(), circl=circl)
+        assert self.one(scan(http, 'minio', version, None)) == expected
+        names = [p['cpeName'] for _, _, p, _ in http.requests if 'cpeName' in (p or {})]
+        assert names and all(':20' in n and 'release' not in n.lower() and 'z:' in n for n in names)
 
 
 class TestSeverity:
