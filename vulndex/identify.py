@@ -7,7 +7,7 @@ from urllib.parse import unquote
 
 from .model import ECOSYSTEMS, PURL_TYPES, SOFTWARE, Component
 from .registry import Registry, candidates
-from .software import find
+from .software import find, unreadable_version
 
 _FROM_PURL = {kind: ecosystem for ecosystem, kind in PURL_TYPES.items()}
 
@@ -97,11 +97,14 @@ def identify(
 
     if not component.version:
         return Identity(component, 'version_unresolved', f'Installed version unresolved for {component.name}')
+    software = find(component.name) if component.ecosystem == SOFTWARE else None
+    unreadable = unreadable_version(software, component.version) if software else None
+    if unreadable:
+        return Identity(component, 'version_unresolved', unreadable)
     if not _is_installed_version(component.version):
         return Identity(
             component, 'version_unresolved', f"'{component.version}' is not one installed version of {component.name}"
         )
-    software = find(component.name) if component.ecosystem == SOFTWARE else None
     if software and software.name == 'dotnet' and re.fullmatch(r'\d+\.\d+\.\d{3,}.*', component.version):
         return Identity(
             component,

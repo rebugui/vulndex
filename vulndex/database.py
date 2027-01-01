@@ -7,6 +7,7 @@ after it passed a check, so an interrupted update leaves the previous data in us
 import csv
 import io
 import json
+import math
 import os
 import sqlite3
 import tempfile
@@ -15,7 +16,7 @@ import zipfile
 import zlib
 from collections.abc import Iterable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
+from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, NamedTuple, Optional
@@ -109,7 +110,11 @@ class Database:
 
     def _meta(self, connection: sqlite3.Connection, ecosystem: str) -> dict[str, str]:
         meta = dict(connection.execute('SELECT key, value FROM meta'))
-        if meta.get('schema') != str(SCHEMA) or meta.get('ecosystem') != ecosystem or 'checked' not in meta:
+        try:
+            readable = math.isfinite(datetime.fromtimestamp(float(meta['checked']), timezone.utc).timestamp())
+        except (KeyError, TypeError, ValueError, OverflowError, OSError):
+            readable = False
+        if meta.get('schema') != str(SCHEMA) or meta.get('ecosystem') != ecosystem or not readable:
             raise self._damaged(ecosystem)
         return meta
 
@@ -118,12 +123,18 @@ class Database:
             with closing(self._open(ecosystem)) as connection:
                 meta = self._meta(connection, ecosystem)
                 count = connection.execute('SELECT count(*) FROM records').fetchone()[0]
+                # A damaged index of names finds nothing, which would look like "no vulnerabilities".
+                # The table of records is large; records() notices when one of them is missing.
+                if connection.execute('PRAGMA quick_check(packages)').fetchone()[0] != 'ok':
+                    raise self._damaged(ecosystem)
         except DatabaseError as error:
             return Status(ecosystem, 'missing' if error.code == 'database_missing' else 'damaged')
         except sqlite3.Error:
             return Status(ecosystem, 'damaged')
         age = (self.clock() - float(meta['checked'])) / DAY
         state = 'current' if age <= min(WARN_AFTER, max_age) else 'old' if age <= max_age else 'stale'
+        if age * DAY < -OVERLAP:
+            state = 'stale'  # checked in the future: one of the clocks is wrong, and the age is unknown
         checked = datetime.fromtimestamp(float(meta['checked']), timezone.utc)
         return Status(
             ecosystem, state, checked.strftime('%Y-%m-%dT%H:%M:%SZ'), count, self.path(ecosystem).stat().st_size
@@ -137,15 +148,38 @@ class Database:
                 found = {}
                 for name in set(names):
                     rows = connection.execute(
-                        'SELECT r.data FROM packages p JOIN records r ON r.id = p.id WHERE p.name = ? ORDER BY r.id',
+                        'SELECT r.data FROM packages p LEFT JOIN records r ON r.id = p.id WHERE p.name = ? ORDER BY p.id',
                         (name,),
                     )
                     found[name] = [json.loads(zlib.decompress(row[0])) for row in rows]
                 return found
-        except (sqlite3.Error, ValueError, zlib.error) as error:
+        except (sqlite3.Error, TypeError, ValueError, zlib.error) as error:  # TypeError: a listed record is missing
             raise self._damaged(ecosystem) from error
 
     # --- writing -------------------------------------------------------------------------------
+
+    @contextmanager
+    def exclusive(self, ecosystem: str, waiting: Callable[[], None] = lambda: None) -> Iterator[None]:
+        """One update at a time. A slow full download would otherwise undo a newer update.
+
+        SQLite locks files on every system, and the lock ends with the process.
+        """
+        self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        path = self.directory / f'.{ecosystem}.lock'
+        with closing(sqlite3.connect(path, timeout=0, isolation_level=None)) as connection:
+            announced = False
+            while True:
+                try:
+                    connection.execute('BEGIN EXCLUSIVE')
+                    break
+                except sqlite3.OperationalError as error:
+                    if 'locked' not in str(error):
+                        raise
+                if not announced:
+                    waiting()
+                    announced = True
+                time.sleep(0.5)
+            yield
 
     def replace(self, ecosystem: str, records: Iterable[dict], checked: float) -> int:
         """Build a complete new file, check it, then swap it in."""
@@ -280,11 +314,27 @@ def read_archive(file) -> Iterator[dict]:
             yield record
 
 
-def update(database: Database, ecosystem: str, downloader: Downloader, full: bool = False) -> Update:
+def update(
+    database: Database,
+    ecosystem: str,
+    downloader: Downloader,
+    full: bool = False,
+    waiting: Callable[[], None] = lambda: None,
+) -> Update:
     """Bring one ecosystem up to date. The previous data stays in use when anything fails."""
+    try:
+        with database.exclusive(ecosystem, waiting):
+            return _update(database, ecosystem, downloader, full)
+    except (OSError, sqlite3.Error) as error:
+        return Update(ecosystem, 'failed', error=f'{type(error).__name__}: {error}')
+
+
+def _update(database: Database, ecosystem: str, downloader: Downloader, full: bool) -> Update:
     started = database.clock()
     try:
-        if not full and database.status(ecosystem).state in ('current', 'old', 'stale'):
+        usable = not full and database.status(ecosystem).state in ('current', 'old', 'stale')
+        # Changes since a moment in the future are never reported, so such a file is downloaded again.
+        if usable and database.checked(ecosystem) <= started + OVERLAP:
             # The overlap covers records published while the previous update was running.
             changes = downloader.changes(ecosystem, database.checked(ecosystem) - OVERLAP)
             if changes is not None:

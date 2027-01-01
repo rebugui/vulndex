@@ -9,7 +9,7 @@ from collections.abc import Iterable, Sequence
 from typing import Any, NamedTuple, Optional
 
 from .model import AFFECTED, NOT_AFFECTED, SOFTWARE, UNDETERMINED, Evaluation
-from .versions import Parser, parser_for
+from .versions import Parser, before_release, parser_for
 
 ANY = ('*', '-')
 
@@ -344,7 +344,7 @@ def _combined_with_environment(results: list[Verdict], operator: Optional[str], 
 
 def evaluate_cpe(cve: dict, products: Sequence[str], version: str, software: str) -> Evaluation:
     """``products`` are 'part:vendor:product' names of the scanned software."""
-    parse = parser_for(SOFTWARE, software)
+    parse = before_release(parser_for(SOFTWARE, software))
     outcomes, shown = [], []
     for configuration in cve.get('configurations') or []:
         own, foreign_nodes = [], 0
@@ -407,7 +407,7 @@ def evaluate_cve_record(record: dict, names: Sequence[str], version: str, softwa
 
     Returns None when the record does not name the product at all.
     """
-    parse = parser_for(SOFTWARE, software)
+    parse = before_release(parser_for(SOFTWARE, software))
     containers = record.get('containers') or {}
     results, shown = [], []
     for affected in (containers.get('cna') or {}).get('affected') or []:
@@ -438,6 +438,10 @@ def _is_past(version: str, fixes: Sequence[str], parse: Parser) -> bool:
 def _cve_product(affected: dict, version: str, parse: Parser, shown: list[Any]) -> Verdict:
     outcomes = {'affected': AFFECTED, 'unaffected': NOT_AFFECTED}
     unreadable = False
+    in_words = [
+        e.get('status') == 'affected' and str(e.get('version') or '').strip()[:1] in ('<', '>', '=')
+        for e in affected.get('versions') or []
+    ]
     fixes = [e['lessThan'] for e in affected.get('versions') or [] if e.get('lessThan') not in (None, '', '*')]
     for entry in affected.get('versions') or []:
         value = str(entry.get('version') or '')
@@ -453,6 +457,14 @@ def _cve_product(affected: dict, version: str, parse: Parser, shown: list[Any]) 
                 upper_inclusive='lessThanOrEqual' in entry,
                 fixed=entry.get('lessThan') if upper != '*' else None,
             )
+        elif value.strip()[:1] in ('<', '>', '='):  # GitHub writes "< 2.0.13" or ">= 2.1.0, < 2.2.9" in this field
+            try:
+                span = parse_conditions(value)
+            except ValueError:
+                shown.append(value)
+                unreadable = True
+                continue
+            span = span._replace(fixed=span.upper if not span.upper_inclusive else None)
         else:
             span = Span(value, value, upper_inclusive=True)
         if status == 'affected':
@@ -479,6 +491,8 @@ def _cve_product(affected: dict, version: str, parse: Parser, shown: list[Any]) 
         unreadable = unreadable or result.verdict == UNDETERMINED
     if unreadable:
         return Verdict(UNDETERMINED, reason='unsupported_version_type')
+    if in_words and all(in_words):
+        return Verdict(NOT_AFFECTED)  # like a GitHub advisory, such a record lists every affected range
     default = outcomes.get(affected.get('defaultStatus') or 'unknown', UNDETERMINED)
     if not affected.get('versions') and default == UNDETERMINED:
         return Verdict(UNDETERMINED, reason='no_version_data')

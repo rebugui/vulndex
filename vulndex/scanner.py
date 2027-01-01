@@ -13,6 +13,7 @@ from .cache import DiskCache, NoCache
 from .http import HttpClient, SourceError
 from .identify import identify
 from .model import (
+    COMPLETE,
     FAILED,
     OPTIONAL,
     REQUESTED,
@@ -27,7 +28,7 @@ from .model import (
 from .parsers import parse_file
 from .registry import Registry
 from .reports import ReportGenerator
-from .software import find
+from .software import INCOMPLETE, find
 from .sources import cverecord, nvd, osv
 from .sources.community import PackagistSource, RubySecSource
 from .sources.cverecord import CveRecordSource
@@ -231,7 +232,10 @@ class CVEScanner:
                 return [nvd_answer.result(), go_answer.result()]
             if not software.cve_products:
                 skipped = SourceResult(cverecord.NAME, OPTIONAL, SKIPPED, 'publisher_names_unknown')
-                return [nvd_answer.result(), skipped]
+                answer = nvd_answer.result()
+                if software.name in INCOMPLETE and answer.status == COMPLETE:
+                    answer = replace(answer, status=TRUNCATED, detail=INCOMPLETE[software.name])
+                return [answer, skipped]
             candidates = executor.submit(self.cve_records.candidates, software)
             first = nvd_answer.result()
             # The issuer's record may settle what the NVD ranges left open, or contradict them.

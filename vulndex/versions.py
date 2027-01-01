@@ -244,6 +244,39 @@ def parse_openssh(text: str) -> tuple:
     return parse_dotted(match.group(1)), int(match.group(2) or 0)
 
 
+def parse_minio(text: str) -> tuple:
+    """MinIO is named after its build time: RELEASE.2024-01-31T20-20-33Z."""
+    match = re.fullmatch(
+        r'(?:RELEASE\.)?(\d{4})-(\d\d)-(\d\d)T(\d\d)[-:](\d\d)[-:](\d\d)Z', text.strip(), re.ASCII | re.IGNORECASE
+    )
+    if not match:
+        raise ValueError(f'not a MinIO release: {text!r}')
+    return tuple(int(n) for n in match.groups())
+
+
+_PRERELEASE = re.compile(
+    r'(v?\d+(?:\.\d+)*)[-._ ]?(?:alpha|beta|rc|ea|dev|pre|preview|snapshot|milestone|m)[-.]?\d*(?:\.\d+)*',
+    re.ASCII | re.IGNORECASE,
+)
+
+
+def before_release(parse: Parser) -> Parser:
+    """Also read prereleases in the ranges of an advisory, to compare them with a final release.
+
+    "3.7.0-rc.1" is placed after every 3.6 release and before 3.7. Prereleases of one release are not
+    told apart, so this must not be used when the installed version is a prerelease itself.
+    """
+
+    def read(text: str) -> Any:
+        match = _PRERELEASE.fullmatch(text.strip()) if parse is parse_dotted else None
+        if not match:
+            return parse(text)
+        *first, last = parse_dotted(match.group(1))
+        return (*first, last - 1, float('inf'))
+
+    return read
+
+
 _PARSERS: dict[str, Parser] = {
     'npm': parse_npm,
     'crates.io': parse_npm,
@@ -254,7 +287,11 @@ _PARSERS: dict[str, Parser] = {
     'NuGet': parse_nuget,
     'Packagist': parse_composer,
 }
-_SOFTWARE_PARSERS: dict[str, Parser] = {'openssl': parse_openssl, 'openssh': parse_openssh}
+_SOFTWARE_PARSERS: dict[str, Parser] = {
+    'openssl': parse_openssl,
+    'openssh': parse_openssh,
+    'minio': parse_minio,
+}
 
 
 def parser_for(ecosystem: Optional[str], product: Optional[str] = None) -> Optional[Parser]:

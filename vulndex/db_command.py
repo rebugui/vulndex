@@ -42,7 +42,15 @@ def run(argv: list[str]) -> int:
     downloader, results = Downloader(), []
     for ecosystem in chosen:
         note(f'Updating {ecosystem} ...')
-        results.append(update(database, ecosystem, downloader, args.full))
+        results.append(
+            update(
+                database,
+                ecosystem,
+                downloader,
+                args.full,
+                waiting=lambda name=ecosystem: note(f'Another update of {name} is running; waiting for it ...'),
+            )
+        )
     if args.output == 'json':
         write_report(json.dumps({'databases': [r._asdict() for r in results]}, indent=2, ensure_ascii=False))
     else:
