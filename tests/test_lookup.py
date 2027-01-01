@@ -8,7 +8,7 @@ import pytest
 
 from tests.fakes import FakeHttp, github_record, osv_record, osv_server, ruby_archive, scanner
 from vulndex.cache import NoCache
-from vulndex.evaluate import evaluate_cpe, evaluate_github, evaluate_osv
+from vulndex.evaluate import evaluate_cpe, evaluate_cve_record, evaluate_github, evaluate_osv
 from vulndex.grouping import group
 from vulndex.http import Reply
 from vulndex.model import Advisory, Component, Evaluation, Severity
@@ -690,6 +690,7 @@ class TestSoftware:
             ('openssl', 'OpenSSL 3.0.2 15 Mar 2022', '3.0.2'),
             ('nginx', 'nginx/1.22.1', '1.22.1'),
             ('mariadb', '10.11.6-MariaDB', '10.11.6'),
+            ('mariadb', '5.5.5-10.11.6-MariaDB', '10.11.6'),
             ('golang', 'go1.21.5', '1.21.5'),
             ('git', '2.39.2.windows.1', '2.39.2'),
             ('nexus3', '3.68.1-02', '3.68.1'),
@@ -699,6 +700,10 @@ class TestSoftware:
             ('postgresql', '16beta1', None),
             ('redis', '1.2 - 2.0', None),
             ('redis', '>=7.0', None),
+            ('redis', '7.0.0 (rc1)', None),
+            ('redis', '7.0.0 or 8.0.0', None),
+            ('redis', '7.0.0, 8.0.0', None),
+            ('openssh', 'OpenSSH_9.2p1 Debian-2+deb12u2, OpenSSL 3.0.11', '9.2p1'),
         ],
     )
     def test_versions_of_packages_and_banners_never_look_safe(self, name, version, release):
@@ -745,6 +750,20 @@ class TestSoftware:
         assert self.one(result) == expected
         if version == '1.7.35':
             assert result['vulnerabilities'][0]['fixed_version'] == '1.7.36'
+
+    @pytest.mark.parametrize('default', ['affected', 'unknown', 'unaffected', None])
+    def test_an_explicit_default_wins_over_text(self, default):
+        affected = {'vendor': 'd', 'product': 'd', 'versions': [{'version': '< 2.0.0', 'status': 'affected'}]}
+        if default:
+            affected['defaultStatus'] = default
+        record = {'containers': {'cna': {'affected': [affected]}}}
+        expected = {'affected': 'affected', 'unknown': 'undetermined'}.get(default, 'not_affected')
+        assert evaluate_cve_record(record, ['d/d'], '3.0.0', 'redis').verdict == expected
+
+    def test_prereleases_are_not_compared_with_each_other(self):
+        entry = {'version': '17-ea1', 'lessThan': '17-ea3', 'status': 'affected', 'versionType': 'custom'}
+        record = {'containers': {'cna': {'affected': [{'vendor': 'd', 'product': 'd', 'versions': [entry]}]}}}
+        assert evaluate_cve_record(record, ['d/d'], '17-ea2', 'java').verdict == 'undetermined'
 
     def test_unreadable_text_stays_undetermined(self):
         circl = self.circl({'version': '< the fix', 'status': 'affected'}, vendor='containerd', product='containerd')

@@ -71,6 +71,8 @@ def unreadable_version(software: Software, version: str) -> Optional[str]:
     except ValueError:
         pass
     reason = f"'{version}' is not a release number of {software.name} that advisories use"
+    if software.name == 'mariadb':
+        version = re.sub(r'^5\.5\.5-(?=\d)', '', version)  # sent by servers for old clients
     match = re.fullmatch(
         r'(?:\d+:)?(?:[A-Za-z][A-Za-z ]*[/_ -]?)?(v?\d+(?:\.\d+)+(?:p\d+|[a-z]{1,2}(?![a-z0-9]))?)(?:[-+~_ (].*|\.windows.*|)',
         version,
@@ -88,9 +90,14 @@ def unreadable_version(software: Software, version: str) -> Optional[str]:
     )
 
 
-# A prerelease or a patch level is not the release itself; " - 2.0" continues a range.
+# The text after the number shows that it is a prerelease, a patch level, a range or one of several versions.
 _NOT_FINAL = re.compile(
-    r'[-+~_ .]*(?:alpha|beta|rc|ea|dev|pre|preview|snapshot|milestone|m\d|p\d)|\s+[-<>=|^~]', re.IGNORECASE
+    r'[-+~_ .]*[mp]\d'
+    r'|.*(?<![a-z])(?:alpha|beta|rc|ea|dev|pre|preview|snapshot|milestone)(?![a-z])'
+    r'|.*\s(?:or|and|to|through|until)\s'
+    r'|.*(?:,\s*v?\d|\|)'
+    r'|\s+[-<>=^~]',
+    re.IGNORECASE,
 )
 
 

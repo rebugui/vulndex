@@ -134,7 +134,7 @@ export CVE_SCANNER_LLM_CACHE_FILE="$HOME/.cache/open-cve-scanner/ecosystem_cache
 ## 알려진 제약
 
 - **독립 소프트웨어:** NVD가 분석하지 않은 CVE는 발행 기관이 적은 이름으로 찾습니다. 기관이 이름을 바꾸면 대응표를 고칠 때까지 빠질 수 있습니다. 대응 이름이 없는 항목은 NVD만 조회하며 `source_status`에 `CVE: skipped`로 표시됩니다. GitLab, MySQL처럼 CVE가 많은 제품은 처음 조회할 때 30~70초가 걸릴 수 있습니다. CIRCL이 익명 조회를 분당 20회로 제한하기 때문입니다.
-- **Java와 운영체제:** 결과가 항상 `partial`이고 종료 코드는 1입니다. NVD가 Java의 옛 업데이트와 배포판·ESXi의 영향 버전을 모두 적지 않기 때문입니다. 배포처의 보안 공지를 함께 확인하세요.
+- **Java와 운영체제:** 조회에 성공해도 `partial`이고 종료 코드는 1입니다. NVD가 Java의 옛 업데이트와 배포판·ESXi의 영향 버전을 모두 적지 않기 때문입니다. 배포처의 보안 공지를 함께 확인하세요.
 - **.NET 버전:** SDK 버전(`8.0.204`)이 아니라 런타임 버전(`8.0.4`)을 입력하세요. SDK 버전은 `failed`로 처리합니다.
 - **Windows PowerShell 5.1:** `>`로 저장하면 UTF-16으로 바뀌어 UTF-8을 기대하는 도구가 읽지 못할 수 있습니다. PowerShell 7을 사용하거나 `cmd /c "vulndex scan ... --output json > result.json"`으로 저장하세요.
 - **속도 측정(2026-12-31, 한 환경):** 의존성 20개인 `package-lock.json`은 처음 11초, 캐시가 있을 때 0.2초, 오프라인 1.7초가 걸렸습니다.
